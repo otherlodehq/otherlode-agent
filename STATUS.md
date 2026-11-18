@@ -36,16 +36,20 @@ Designed with Luke on 2026-11-18. The chunks land on master in this
 order, each through the review loop, then Luke cuts the next agent and
 collector releases with their change notes.
 
-1. **Agent.** The wire: the SBOM report on `ProbeManifest` and the
-   match on `DependencyLocation`. The bounded JSON reader, tested
-   against JSONTestSuite. Finding the SBOM (`sbomPath`, then
-   `Sbom-Location`, then `META-INF/sbom/application.cdx.json`), and the
-   file-name match. A fixture checks how Boot's Gradle plugin names a
-   snapshot and a duplicate jar. `dependencies.md`, `configuration.md`
-   and `data-sent.md` follow.
-2. **Collector.** The bindings bump, and `data-sent.md` says to upgrade
-   the collector before the agent.
-3. **Server.** See its STATUS.
+1. **Agent: the proto only.** The SBOM report on `ProbeManifest` and
+   the match on `DependencyLocation`, with `buf breaking` green. The
+   agent sends neither yet, so no run gains a field the bindings lack.
+2. **Collector and server: the bindings bump.** The collector's
+   `data-sent.md` says to upgrade the collector before the agent.
+3. **Agent: the reader.** The bounded JSON reader, tested against
+   JSONTestSuite. Finding the SBOM (`sbomPath`, then `Sbom-Location`,
+   then `META-INF/sbom/application.cdx.json`), the file-name match, and
+   sending the report whole in the first manifest that carries a
+   dependency. Fixtures check how Boot's Gradle plugin names a snapshot
+   and a duplicate jar, and which version the CycloneDX plugins write
+   for a snapshot. `dependencies.md`, `configuration.md` and
+   `data-sent.md` follow.
+4. **Server.** See its STATUS.
 
 Deferred, each its own decision: an SBOM uploaded from CI for an
 application that cannot ship the file, and SPDX or CycloneDX XML.
