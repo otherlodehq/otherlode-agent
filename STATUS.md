@@ -43,12 +43,10 @@ collector releases with their change notes.
    `data-sent.md` says to upgrade the collector before the agent.
 3. **Agent: the reader.** The bounded JSON reader, tested against
    JSONTestSuite. Finding the SBOM (`sbomPath`, then `Sbom-Location`,
-   then `META-INF/sbom/application.cdx.json`), the file-name match, and
-   sending the report whole in the first manifest that carries a
-   dependency. Fixtures check how Boot's Gradle plugin names a snapshot
-   and a duplicate jar, and which version the CycloneDX plugins write
-   for a snapshot. `dependencies.md`, `configuration.md` and
-   `data-sent.md` follow.
+   then `META-INF/sbom/application.cdx.json`). The SHA-1 match, with
+   the file-name match for components that carry no hash. The report
+   delivered before any dependency entry. `dependencies.md`,
+   `configuration.md` and `data-sent.md` follow.
 4. **Server.** See its STATUS.
 
 Deferred, each its own decision: an SBOM uploaded from CI for an
