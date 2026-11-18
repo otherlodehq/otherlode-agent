@@ -319,7 +319,7 @@ _Avoid_: entry point (a root may be deep inside the code), node
 ### Dependencies
 
 **Dependency**:
-One jar on the classpath that is not the adopter's own code, identified by the `groupId:artifactId` its `pom.properties` names, with the version carried beside the identity rather than in it. A jar that bundles several libraries is one dependency labelled with all of them, since it cannot be half-removed. The same identity loaded by two classloaders is one dependency. A jar that holds any class the include rules cover is the adopter's own and is not a dependency.
+One jar on the classpath that is not the adopter's own code, identified by the `groupId:artifactId` its `pom.properties` names, with the version carried beside the identity rather than in it. A jar that bundles several libraries is one dependency labelled with all of them, since it cannot be half-removed. The same identity loaded by two classloaders is one dependency. A jar that holds any class the include rules cover is the adopter's own and is not a dependency. An SBOM never changes a dependency's identity: its coordinates travel beside it.
 _Avoid_: library, artifact, jar (as synonyms), call edge (a dependency is never an edge)
 
 **Reference**:
@@ -350,6 +350,25 @@ _Avoid_: empty jar (it holds files, just no classes)
 **Dependencies listed**:
 The state an instance reaches once every dependency its startup listing found, and every reference mapping recorded before the listing ended, has reached the collector. Each dependency's entry arrives only after its first counts, so a collector can judge it as soon as the entry is there. Before this state, an empty list of dependencies or absent references means "not listed yet", not "none".
 _Avoid_: listing complete (the agent's own state, before anything is sent)
+
+**SBOM**:
+The software bill of materials that the application's build writes in CycloneDX JSON. It names each component the build resolved and which component depends on which. The agent reads at most one per run, from the `sbomPath` setting, the application jar's `Sbom-Location`, or `META-INF/sbom/application.cdx.json`. See ADR 0094.
+_Avoid_: BOM (a Maven import of managed versions), dependency tree (Maven's printed output, not a file the application carries)
+
+**SBOM match**:
+How a dependency relates to its run's SBOM: *matched* to exactly one component, *not listed* when no component's file name fits the jar, or *ambiguous* when more than one does. A run with no readable SBOM has no matches.
+
+**SBOM coordinates**:
+The group, name and version that an SBOM gives the component a dependency matched. They name a jar that the agent could identify only by its file name, such as one of Spring's, and never become part of its identity.
+_Avoid_: identity (the agent's own reading of the jar)
+
+**Direct dependency**:
+A component that the SBOM's root component depends on: one the application's build declares itself.
+_Avoid_: declared dependency (a build-file term the agent never reads), top-level dependency
+
+**Dependency path**:
+The chain of SBOM components from a direct dependency down to a dependency, following the SBOM's `dependsOn` edges. A dependency that several direct dependencies bring in has a path from each, and excluding it from one path leaves it on the classpath through the others.
+_Avoid_: dependency chain, brought in by (the label the web app shows, not the term)
 
 ### Testkit
 

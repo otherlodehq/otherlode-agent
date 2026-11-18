@@ -30,6 +30,26 @@ STATUS's parked "Redaction in the agent", with its trigger).
 
 ## TODO
 
+### Dependency paths from the SBOM (ADR 0094, server ADR 0104)
+
+Designed with Luke on 2026-11-18. The chunks land on master in this
+order, each through the review loop, then Luke cuts the next agent and
+collector releases with their change notes.
+
+1. **Agent.** The wire: the SBOM report on `ProbeManifest` and the
+   match on `DependencyLocation`. The bounded JSON reader, tested
+   against JSONTestSuite. Finding the SBOM (`sbomPath`, then
+   `Sbom-Location`, then `META-INF/sbom/application.cdx.json`), and the
+   file-name match. A fixture checks how Boot's Gradle plugin names a
+   snapshot and a duplicate jar. `dependencies.md`, `configuration.md`
+   and `data-sent.md` follow.
+2. **Collector.** The bindings bump, and `data-sent.md` says to upgrade
+   the collector before the agent.
+3. **Server.** See its STATUS.
+
+Deferred, each its own decision: an SBOM uploaded from CI for an
+application that cannot ship the file, and SPDX or CycloneDX XML.
+
 - **Testkit waits on a baseline-only instance: known.** An instance the
   testkit has heard from only through a static baseline never lists its
   dependencies or sends a flush, so `awaitDependenciesListed` and
