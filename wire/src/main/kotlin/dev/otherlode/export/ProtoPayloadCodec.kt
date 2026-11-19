@@ -50,6 +50,7 @@ import dev.otherlode.proto.SbomComponent as ProtoSbomComponent
 import dev.otherlode.proto.SbomDependency as ProtoSbomDependency
 import dev.otherlode.proto.SbomMatch as ProtoSbomMatch
 import dev.otherlode.proto.SbomReport as ProtoSbomReport
+import dev.otherlode.proto.SbomScope as ProtoSbomScope
 import dev.otherlode.proto.SbomState as ProtoSbomState
 import dev.otherlode.proto.SkippedClass as ProtoSkippedClass
 import dev.otherlode.proto.StaticBaseline as ProtoStaticBaseline
@@ -1293,6 +1294,7 @@ object ProtoPayloadCodec {
             .setGroup(component.group ?: "")
             .setName(component.name)
             .setVersion(component.version)
+            .setScope(toProto(component.scope))
             .build()
 
     private fun fromProto(component: ProtoSbomComponent): SbomComponent =
@@ -1301,7 +1303,25 @@ object ProtoPayloadCodec {
             group = component.group.ifEmpty { null },
             name = component.name,
             version = component.version,
+            scope = fromProto(component.scope),
         )
+
+    private fun toProto(scope: SbomScope): ProtoSbomScope =
+        when (scope) {
+            SbomScope.UNSPECIFIED -> ProtoSbomScope.SBOM_SCOPE_UNSPECIFIED
+            SbomScope.REQUIRED -> ProtoSbomScope.SBOM_SCOPE_REQUIRED
+            SbomScope.OPTIONAL -> ProtoSbomScope.SBOM_SCOPE_OPTIONAL
+            SbomScope.EXCLUDED -> ProtoSbomScope.SBOM_SCOPE_EXCLUDED
+        }
+
+    private fun fromProto(scope: ProtoSbomScope): SbomScope =
+        when (scope) {
+            ProtoSbomScope.SBOM_SCOPE_UNSPECIFIED -> SbomScope.UNSPECIFIED
+            ProtoSbomScope.SBOM_SCOPE_REQUIRED -> SbomScope.REQUIRED
+            ProtoSbomScope.SBOM_SCOPE_OPTIONAL -> SbomScope.OPTIONAL
+            ProtoSbomScope.SBOM_SCOPE_EXCLUDED -> SbomScope.EXCLUDED
+            ProtoSbomScope.UNRECOGNIZED -> throw IllegalArgumentException("unrecognized SBOM scope on the wire: $scope")
+        }
 
     private fun toProto(dependency: SbomDependency): ProtoSbomDependency =
         ProtoSbomDependency

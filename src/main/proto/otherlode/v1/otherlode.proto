@@ -1054,6 +1054,15 @@ enum SbomMatch {
   SBOM_AMBIGUOUS = 3;
 }
 
+// A component's CycloneDX scope, as the SBOM writes it.
+enum SbomScope {
+  // The component gives no scope.
+  SBOM_SCOPE_UNSPECIFIED = 0;
+  SBOM_SCOPE_REQUIRED = 1;
+  SBOM_SCOPE_OPTIONAL = 2;
+  SBOM_SCOPE_EXCLUDED = 3;
+}
+
 // One component of the SBOM.
 message SbomComponent {
   // The component's CycloneDX bom-ref, unique within one SbomReport.
@@ -1062,6 +1071,7 @@ message SbomComponent {
   string group = 2;
   string name = 3;
   string version = 4;
+  SbomScope scope = 5;
 }
 
 // One entry of the SBOM's dependencies section: the components that ref depends on.

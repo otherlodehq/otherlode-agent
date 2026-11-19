@@ -41,6 +41,7 @@ import dev.otherlode.proto.ProbeManifest as ProtoProbeManifest
 import dev.otherlode.proto.ResourceAttributes as ProtoResourceAttributes
 import dev.otherlode.proto.RoutineKind as ProtoRoutineKind
 import dev.otherlode.proto.SbomMatch as ProtoSbomMatch
+import dev.otherlode.proto.SbomScope as ProtoSbomScope
 import dev.otherlode.proto.StaticBaseline as ProtoStaticBaseline
 import dev.otherlode.proto.UnreadShape as ProtoUnreadShape
 
@@ -3640,6 +3641,25 @@ class ProtoPayloadCodecTest {
 
         assertTrue(wire.hasSbom())
         assertEquals("", wire.sbom.componentsList[1].group)
+        assertEquals(manifest, ProtoPayloadCodec.decodeProbeManifest(ProtoPayloadCodec.encode(manifest)))
+    }
+
+    @Test
+    fun `each SBOM component scope round-trips`() {
+        val components = SbomScope.entries.map { SbomComponent("c-$it", null, "c", "1", scope = it) }
+        val manifest = sbomManifest(SbomReport(SbomState.FOUND, rootRef = "app", components = components))
+
+        val wire = ProtoProbeManifest.parseFrom(ProtoPayloadCodec.encode(manifest))
+
+        assertEquals(
+            listOf(
+                ProtoSbomScope.SBOM_SCOPE_UNSPECIFIED,
+                ProtoSbomScope.SBOM_SCOPE_REQUIRED,
+                ProtoSbomScope.SBOM_SCOPE_OPTIONAL,
+                ProtoSbomScope.SBOM_SCOPE_EXCLUDED,
+            ),
+            wire.sbom.componentsList.map { it.scope },
+        )
         assertEquals(manifest, ProtoPayloadCodec.decodeProbeManifest(ProtoPayloadCodec.encode(manifest)))
     }
 

@@ -885,12 +885,21 @@ enum class SbomMatch {
     AMBIGUOUS,
 }
 
+/** A component's CycloneDX `scope` as the SBOM writes it. [UNSPECIFIED] means the component gives none. */
+enum class SbomScope {
+    UNSPECIFIED,
+    REQUIRED,
+    OPTIONAL,
+    EXCLUDED,
+}
+
 /** One component of the SBOM. [ref] is its CycloneDX `bom-ref`. [group] is null when the component has none. */
 data class SbomComponent(
     val ref: String,
     val group: String?,
     val name: String,
     val version: String,
+    val scope: SbomScope = SbomScope.UNSPECIFIED,
 )
 
 /** One entry of the SBOM's `dependencies` section: the components that [ref] depends on. */
