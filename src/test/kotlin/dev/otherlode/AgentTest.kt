@@ -856,9 +856,9 @@ class AgentTest {
         val jar = Files.write(dir.resolve("agent.jar"), ByteArray(0))
         val registry = DependencyRegistry()
 
-        Agent.recordAgentJar(jar.toUri().toURL(), registry)
-        Agent.recordAgentJar(dir.toUri().toURL(), registry)
-        Agent.recordAgentJar(null, registry)
+        Agent.recordAgentJar({ jar.toUri().toURL() }, registry)
+        Agent.recordAgentJar({ dir.toUri().toURL() }, registry)
+        Agent.recordAgentJar({ null }, registry)
 
         assertTrue(registry.isJudgedNotADependency(DependencyOrigin.FlatJar(jar)))
         assertFalse(registry.isJudgedNotADependency(DependencyOrigin.FlatJar(dir)))

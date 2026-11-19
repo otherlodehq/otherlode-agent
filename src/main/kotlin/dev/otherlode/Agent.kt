@@ -591,11 +591,11 @@ object Agent {
         },
     ): DependencyListingRun =
         DependencyListingRun {
-            val sbom =
-                recordSbom(registry) {
-                    SbomFinder(JarClassifier(config.includePackages, config.excludePackages), classPath, config.sbomPath).find()
-                }
             runDependencyListing({
+                val sbom =
+                    recordSbom(registry) {
+                        SbomFinder(JarClassifier(config.includePackages, config.excludePackages), classPath, config.sbomPath).find()
+                    }
                 val lister =
                     StartupClasspathLister(
                         config.includePackages,
@@ -605,7 +605,7 @@ object Agent {
                         keepClassNames = config.staticBaselineEnabled,
                         sbom = sbom,
                     )
-                recordAgentJar(agentLocation(), registry)
+                recordAgentJar(agentLocation, registry)
                 lister.list()
             }, registry)
         }
@@ -630,10 +630,12 @@ object Agent {
     }
 
     internal fun recordAgentJar(
-        location: URL?,
+        locate: () -> URL?,
         registry: DependencyRegistry,
     ) {
+        var location: URL? = null
         try {
+            location = locate()
             if (location == null || location.protocol != "file") return
             val path = Paths.get(location.toURI())
             if (Files.isRegularFile(path)) registry.recordNotADependency(DependencyOrigin.FlatJar(path.toAbsolutePath()))

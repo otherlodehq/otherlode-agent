@@ -17,6 +17,7 @@ import dev.otherlode.registry.DependencyRegistry
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.time.Duration
 import java.util.logging.Handler
 import java.util.logging.LogRecord
 import kotlin.test.Test
@@ -275,14 +276,27 @@ class SbomListingTest {
         val registry = DependencyRegistry()
         val config = AgentConfig.parse("serviceName=x")
 
-        Agent
-            .dependencyListingRun(config, registry, fatJar(withSbom = true).toString(), agentLocation = {
-                throw LinkageError("simulated")
-            })
-            .runOnce()
+        val fat = fatJar(withSbom = true).toString()
 
-        assertEquals(DependencyRegistry.ListingOutcome.FAILED, registry.awaitListing(java.time.Duration.ZERO))
+        val noisy =
+            warnings { Agent.dependencyListingRun(config, registry, fat, agentLocation = { throw LinkageError("simulated") }).runOnce() }
+
+        assertEquals(DependencyRegistry.ListingOutcome.FAILED, registry.awaitListing(Duration.ZERO))
         assertEquals(SbomState.FOUND, registry.sbomReport?.state)
+        assertTrue(registry.entries().isEmpty())
+        assertEquals(1, noisy.count { it.startsWith("otherlode: the startup dependency listing failed") }, noisy.toString())
+    }
+
+    @Test
+    fun `an exception reading the agent's own location costs only its exclusion`() {
+        val registry = DependencyRegistry()
+        val config = AgentConfig.parse("serviceName=x")
+        val fat = fatJar(withSbom = true).toString()
+
+        Agent.dependencyListingRun(config, registry, fat, agentLocation = { throw SecurityException("denied") }).runOnce()
+
+        assertEquals(DependencyRegistry.ListingOutcome.COMPLETE, registry.awaitListing(Duration.ZERO))
+        assertTrue(registry.entries().isNotEmpty())
     }
 
     @Test
