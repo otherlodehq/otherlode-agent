@@ -43,8 +43,11 @@ collector releases with their change notes.
    give a component without one a ref of its own or leave it unmatched.
    The agent sends neither field yet, so no run gains a field the
    bindings lack.
-2. **Collector and server: the bindings bump.** The collector's
-   `data-sent.md` says to upgrade the collector before the agent.
+2. **Collector and server: the bindings bump.** Landed in collector
+   `428021e` and server `5152557`. The server's identifier roles make
+   the five bom-ref fields identifiers, so a ref over 768 bytes is
+   shortened alike on both sides of a join. The collector's
+   `deploy.md` says to upgrade it before the agent.
 3. **Agent: the reader.** The bounded JSON reader, tested against
    JSONTestSuite. Finding the SBOM (`sbomPath`, then `Sbom-Location`,
    then `META-INF/sbom/application.cdx.json`). The SHA-1 match, with
