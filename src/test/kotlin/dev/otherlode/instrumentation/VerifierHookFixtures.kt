@@ -12,6 +12,7 @@ import dev.otherlode.registry.DependencyRegistry
 import dev.otherlode.registry.EndpointRegistry
 import dev.otherlode.registry.ExternalClassRegistry
 import dev.otherlode.registry.ProbeRegistry
+import dev.otherlode.sbom.SbomIndex
 import net.bytebuddy.agent.ByteBuddyAgent
 import net.bytebuddy.jar.asm.ClassWriter
 import net.bytebuddy.jar.asm.Opcodes
@@ -88,7 +89,11 @@ internal object VerifierHookFixtures {
         endpointRegistry: EndpointRegistry = EndpointRegistry(),
     ): ExportScheduler {
         val config = AgentConfig.parse("serviceName=checkout,serviceInstanceId=instance-1")
-        val dependencies = DependencyRegistry().apply { markListingComplete() }
+        val dependencies =
+            DependencyRegistry().apply {
+                recordSbom(SbomIndex.notFound())
+                markListingComplete()
+            }
         return ExportScheduler(
             config,
             TestResources.forConfig(config),
