@@ -11,6 +11,7 @@ import dev.otherlode.registry.FrameworkMarkerDefinition
 import dev.otherlode.registry.FrameworkMarkerRegistry
 import dev.otherlode.registry.ProbeMeta
 import dev.otherlode.registry.ProbeRegistry
+import dev.otherlode.sbom.SbomIndex
 import net.bytebuddy.ByteBuddy
 import net.bytebuddy.agent.ByteBuddyAgent
 import net.bytebuddy.dynamic.loading.ClassLoadingStrategy
@@ -173,7 +174,11 @@ class LoadedClassSweepTest {
                 ): List<String> = throw IllegalStateException("simulated confirm failure")
             }
         registry.register("com.example.Unconfirmed", layoutHash = 1L, probes = oneMethodProbe())
-        val dependencies = DependencyRegistry().apply { markListingComplete() }
+        val dependencies =
+            DependencyRegistry().apply {
+                recordSbom(SbomIndex.notFound())
+                markListingComplete()
+            }
         val sweep =
             LoadedClassSweep(instrumentation, registry, EndpointRegistry(), scopedConfig, LoadedDependencyCounter(dependencies) { null })
 

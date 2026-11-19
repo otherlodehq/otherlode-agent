@@ -6,6 +6,7 @@ import dev.otherlode.export.ExportScheduler
 import dev.otherlode.instrumentation.LoadedClassSweep
 import dev.otherlode.registry.DependencyRegistry
 import dev.otherlode.registry.EndpointRegistry
+import dev.otherlode.sbom.SbomIndex
 import net.bytebuddy.agent.ByteBuddyAgent
 import org.openjdk.jmh.annotations.Benchmark
 import org.openjdk.jmh.annotations.BenchmarkMode
@@ -143,7 +144,11 @@ open class FlushBenchmark {
             val fixture = FlushFixture.of("demo")
             val registry = fixture.populate().registry
             val config = AgentConfig.parse("includePackages=" + fixture.includePackages.joinToString(";"))
-            val dependencies = DependencyRegistry().also { it.markListingComplete() }
+            val dependencies =
+                DependencyRegistry().also {
+                    it.recordSbom(SbomIndex.notFound())
+                    it.markListingComplete()
+                }
             val instrumentation = ByteBuddyAgent.install()
             sweep =
                 LoadedClassSweep(

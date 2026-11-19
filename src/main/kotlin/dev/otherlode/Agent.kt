@@ -585,27 +585,29 @@ object Agent {
         config: AgentConfig,
         registry: DependencyRegistry,
         classPath: String = System.getProperty("java.class.path").orEmpty(),
+        agentLocation: () -> URL? = {
+            Agent::class.java.protectionDomain.codeSource
+                ?.location
+        },
     ): DependencyListingRun =
         DependencyListingRun {
             val sbom =
                 recordSbom(registry) {
                     SbomFinder(JarClassifier(config.includePackages, config.excludePackages), classPath, config.sbomPath).find()
                 }
-            val lister =
-                StartupClasspathLister(
-                    config.includePackages,
-                    config.excludePackages,
-                    classPath,
-                    onNotADependency = registry::recordNotADependency,
-                    keepClassNames = config.staticBaselineEnabled,
-                    sbom = sbom,
-                )
-            recordAgentJar(
-                Agent::class.java.protectionDomain.codeSource
-                    ?.location,
-                registry,
-            )
-            runDependencyListing(lister::list, registry)
+            runDependencyListing({
+                val lister =
+                    StartupClasspathLister(
+                        config.includePackages,
+                        config.excludePackages,
+                        classPath,
+                        onNotADependency = registry::recordNotADependency,
+                        keepClassNames = config.staticBaselineEnabled,
+                        sbom = sbom,
+                    )
+                recordAgentJar(agentLocation(), registry)
+                lister.list()
+            }, registry)
         }
 
     internal fun recordSbom(

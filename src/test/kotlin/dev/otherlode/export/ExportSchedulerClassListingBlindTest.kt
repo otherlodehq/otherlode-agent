@@ -6,6 +6,7 @@ import dev.otherlode.registry.EndpointRegistry
 import dev.otherlode.registry.ExternalClassRegistry
 import dev.otherlode.registry.ProbeMeta
 import dev.otherlode.registry.ProbeRegistry
+import dev.otherlode.sbom.SbomIndex
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
@@ -40,7 +41,11 @@ class ExportSchedulerClassListingBlindTest {
         exporter: Exporter,
         blind: AtomicBoolean,
     ): ExportScheduler {
-        val dependencies = DependencyRegistry().apply { markListingComplete() }
+        val dependencies =
+            DependencyRegistry().apply {
+                recordSbom(SbomIndex.notFound())
+                markListingComplete()
+            }
         return ExportScheduler(
             config,
             resource,

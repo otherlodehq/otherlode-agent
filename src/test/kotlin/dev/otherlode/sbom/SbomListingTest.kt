@@ -271,6 +271,21 @@ class SbomListingTest {
     }
 
     @Test
+    fun `an error before the listing starts marks the listing failed and keeps the report`() {
+        val registry = DependencyRegistry()
+        val config = AgentConfig.parse("serviceName=x")
+
+        Agent
+            .dependencyListingRun(config, registry, fatJar(withSbom = true).toString(), agentLocation = {
+                throw LinkageError("simulated")
+            })
+            .runOnce()
+
+        assertEquals(DependencyRegistry.ListingOutcome.FAILED, registry.awaitListing(java.time.Duration.ZERO))
+        assertEquals(SbomState.FOUND, registry.sbomReport?.state)
+    }
+
+    @Test
     fun `a listing that throws after the SBOM read still leaves the report on the registry`() {
         val fat = fatJar(withSbom = true)
         val registry = DependencyRegistry()
