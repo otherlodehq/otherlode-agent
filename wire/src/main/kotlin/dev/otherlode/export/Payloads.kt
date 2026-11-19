@@ -563,6 +563,7 @@ enum class BodyKind {
  * manifest content began, or 0 when it has none.
  *
  * [starting] is true while the application's class loading has not settled.
+ * [sbom] is the run's SBOM, set whole until a manifest carrying it is confirmed, and null otherwise.
  * [verifierRejectionsWatched] is true when the run watches the JVM's `VerifyError`.
  * [frameworkMarkers] are frameworks whose routing loaded in this JVM. [classListingBlind] is true
  * when a class the include rules admit loaded that the run's class listing may not hold, such as one
@@ -591,6 +592,7 @@ data class ProbeManifest(
     val frameworkMarkers: List<FrameworkMarker> = emptyList(),
     val classListingBlind: Boolean = false,
     val starting: Boolean = false,
+    val sbom: SbomReport? = null,
 )
 
 /**
@@ -852,11 +854,64 @@ data class DependencyLocation(
     val location: String,
     val discoverySource: DependencyDiscoverySource,
     val classCount: Int? = null,
+    val sbomMatch: SbomMatch = SbomMatch.UNSPECIFIED,
+    val sbomRef: String? = null,
 ) {
     init {
         require(identities.isNotEmpty()) { "dependency $dependencyId at $location has no identities" }
+        require(if (sbomMatch == SbomMatch.MATCHED) !sbomRef.isNullOrEmpty() else sbomRef == null) {
+            "dependency $dependencyId at $location has sbomMatch $sbomMatch and sbomRef $sbomRef"
+        }
     }
 }
+
+enum class SbomState {
+    FOUND,
+    NOT_FOUND,
+    UNREADABLE,
+}
+
+enum class SbomMatch {
+    /** The run had no readable SBOM. */
+    UNSPECIFIED,
+
+    /** Exactly one SBOM component fits the dependency. */
+    MATCHED,
+
+    /** No SBOM component fits the dependency. */
+    NOT_LISTED,
+
+    /** More than one SBOM component fits the dependency. */
+    AMBIGUOUS,
+}
+
+/** One component of the SBOM. [ref] is its CycloneDX `bom-ref`. [group] is null when the component has none. */
+data class SbomComponent(
+    val ref: String,
+    val group: String?,
+    val name: String,
+    val version: String,
+)
+
+/** One entry of the SBOM's `dependencies` section: the components that [ref] depends on. */
+data class SbomDependency(
+    val ref: String,
+    val dependsOn: List<String>,
+)
+
+/**
+ * The application's SBOM as read. [reason] is set only when [state] is [SbomState.UNREADABLE].
+ * [location] is for display and is null when [state] is [SbomState.NOT_FOUND]. [rootRef] is the
+ * `bom-ref` of the SBOM's root component.
+ */
+data class SbomReport(
+    val state: SbomState,
+    val reason: String? = null,
+    val location: String? = null,
+    val rootRef: String? = null,
+    val components: List<SbomComponent> = emptyList(),
+    val dependencies: List<SbomDependency> = emptyList(),
+)
 
 /**
  * [loadedClassesTotal] counts distinct class names seen loaded from the dependency, cumulative from

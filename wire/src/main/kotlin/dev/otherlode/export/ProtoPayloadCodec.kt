@@ -46,6 +46,11 @@ import dev.otherlode.proto.ProbeLocation as ProtoProbeLocation
 import dev.otherlode.proto.ProbeManifest as ProtoProbeManifest
 import dev.otherlode.proto.ResourceAttributes as ProtoResourceAttributes
 import dev.otherlode.proto.RoutineKind as ProtoRoutineKind
+import dev.otherlode.proto.SbomComponent as ProtoSbomComponent
+import dev.otherlode.proto.SbomDependency as ProtoSbomDependency
+import dev.otherlode.proto.SbomMatch as ProtoSbomMatch
+import dev.otherlode.proto.SbomReport as ProtoSbomReport
+import dev.otherlode.proto.SbomState as ProtoSbomState
 import dev.otherlode.proto.SkippedClass as ProtoSkippedClass
 import dev.otherlode.proto.StaticBaseline as ProtoStaticBaseline
 import dev.otherlode.proto.UnprobedClass as ProtoUnprobedClass
@@ -318,31 +323,34 @@ object ProtoPayloadCodec {
             hitsTotal = delta.hitsTotal,
         )
 
-    private fun toProto(manifest: ProbeManifest): ProtoProbeManifest =
-        ProtoProbeManifest
-            .newBuilder()
-            .setResource(toProto(manifest.resource))
-            .addAllProbes(manifest.probes.map { toProto(it) })
-            .addAllSkippedClasses(manifest.skippedClasses.map { toProto(it) })
-            .addAllEndpoints(manifest.endpoints.map { toProto(it) })
-            .addAllDisabledEndpointModules(manifest.disabledEndpointModules.map { toProto(it) })
-            .addAllClassLocations(manifest.classLocations.map { toProto(it) })
-            .addAllUnreportedClasses(manifest.unreportedClasses.map { toProto(it) })
-            .addAllDependencies(manifest.dependencies.map { toProto(it) })
-            .addAllClassReferences(manifest.classReferences.map { toProto(it) })
-            .addAllExternalClasses(manifest.externalClasses.map { toProto(it) })
-            .setReferencesRecorded(manifest.referencesRecorded)
-            .setDependenciesListed(manifest.dependenciesListed)
-            .addAllFailedClasses(manifest.failedClasses.map { toProto(it) })
-            .setPayloadSequence(manifest.payloadSequence)
-            .setCountsPendingSince(manifest.countsPendingSince)
-            .addAllClassesFailedToInitialize(manifest.classesFailedToInitialize.map { toProto(it) })
-            .setUnplacedVerificationFailures(manifest.unplacedVerificationFailures)
-            .setVerifierRejectionsWatched(manifest.verifierRejectionsWatched)
-            .addAllFrameworkMarkers(manifest.frameworkMarkers.map { toProto(it) })
-            .setClassListingBlind(manifest.classListingBlind)
-            .setStarting(manifest.starting)
-            .build()
+    private fun toProto(manifest: ProbeManifest): ProtoProbeManifest {
+        val builder =
+            ProtoProbeManifest
+                .newBuilder()
+                .setResource(toProto(manifest.resource))
+                .addAllProbes(manifest.probes.map { toProto(it) })
+                .addAllSkippedClasses(manifest.skippedClasses.map { toProto(it) })
+                .addAllEndpoints(manifest.endpoints.map { toProto(it) })
+                .addAllDisabledEndpointModules(manifest.disabledEndpointModules.map { toProto(it) })
+                .addAllClassLocations(manifest.classLocations.map { toProto(it) })
+                .addAllUnreportedClasses(manifest.unreportedClasses.map { toProto(it) })
+                .addAllDependencies(manifest.dependencies.map { toProto(it) })
+                .addAllClassReferences(manifest.classReferences.map { toProto(it) })
+                .addAllExternalClasses(manifest.externalClasses.map { toProto(it) })
+                .setReferencesRecorded(manifest.referencesRecorded)
+                .setDependenciesListed(manifest.dependenciesListed)
+                .addAllFailedClasses(manifest.failedClasses.map { toProto(it) })
+                .setPayloadSequence(manifest.payloadSequence)
+                .setCountsPendingSince(manifest.countsPendingSince)
+                .addAllClassesFailedToInitialize(manifest.classesFailedToInitialize.map { toProto(it) })
+                .setUnplacedVerificationFailures(manifest.unplacedVerificationFailures)
+                .setVerifierRejectionsWatched(manifest.verifierRejectionsWatched)
+                .addAllFrameworkMarkers(manifest.frameworkMarkers.map { toProto(it) })
+                .setClassListingBlind(manifest.classListingBlind)
+                .setStarting(manifest.starting)
+        manifest.sbom?.let { builder.sbom = toProto(it) }
+        return builder.build()
+    }
 
     private fun fromProto(manifest: ProtoProbeManifest): ProbeManifest =
         ProbeManifest(
@@ -367,6 +375,7 @@ object ProtoPayloadCodec {
             frameworkMarkers = manifest.frameworkMarkersList.map { fromProto(it) },
             classListingBlind = manifest.classListingBlind,
             starting = manifest.starting,
+            sbom = if (manifest.hasSbom()) fromProto(manifest.sbom) else null,
         )
 
     private fun toProto(unreportedClass: UnreportedClass): ProtoUnreportedClass =
@@ -1237,6 +1246,8 @@ object ProtoPayloadCodec {
                 .setLocation(location.location)
                 .setDiscoverySource(toProto(location.discoverySource))
         location.classCount?.let { builder.classCount = it }
+        builder.sbomMatch = toProto(location.sbomMatch)
+        location.sbomRef?.let { builder.sbomRef = it }
         return builder.build()
     }
 
@@ -1248,7 +1259,114 @@ object ProtoPayloadCodec {
             location = location.location,
             discoverySource = fromProto(location.discoverySource),
             classCount = if (location.hasClassCount()) location.classCount else null,
+            sbomMatch = fromProto(location.sbomMatch),
+            sbomRef = location.sbomRef.ifEmpty { null },
         )
+
+    private fun toProto(report: SbomReport): ProtoSbomReport =
+        ProtoSbomReport
+            .newBuilder()
+            .setState(toProto(report.state))
+            .setReason(report.reason ?: "")
+            .setLocation(report.location ?: "")
+            .setRootRef(report.rootRef ?: "")
+            .addAllComponents(report.components.map { toProto(it) })
+            .addAllDependencies(report.dependencies.map { toProto(it) })
+            .build()
+
+    private fun fromProto(report: ProtoSbomReport): SbomReport =
+        SbomReport(
+            state = fromProto(report.state),
+            reason = report.reason.ifEmpty { null },
+            location = report.location.ifEmpty { null },
+            rootRef = report.rootRef.ifEmpty { null },
+            components = report.componentsList.map { fromProto(it) },
+            dependencies = report.dependenciesList.map { fromProto(it) },
+        )
+
+    private fun toProto(component: SbomComponent): ProtoSbomComponent =
+        ProtoSbomComponent
+            .newBuilder()
+            .setRef(component.ref)
+            .setGroup(component.group ?: "")
+            .setName(component.name)
+            .setVersion(component.version)
+            .build()
+
+    private fun fromProto(component: ProtoSbomComponent): SbomComponent =
+        SbomComponent(
+            ref = component.ref,
+            group = component.group.ifEmpty { null },
+            name = component.name,
+            version = component.version,
+        )
+
+    private fun toProto(dependency: SbomDependency): ProtoSbomDependency =
+        ProtoSbomDependency
+            .newBuilder()
+            .setRef(dependency.ref)
+            .addAllDependsOn(dependency.dependsOn)
+            .build()
+
+    private fun fromProto(dependency: ProtoSbomDependency): SbomDependency =
+        SbomDependency(ref = dependency.ref, dependsOn = dependency.dependsOnList.toList())
+
+    private fun toProto(state: SbomState): ProtoSbomState =
+        when (state) {
+            SbomState.FOUND -> ProtoSbomState.SBOM_FOUND
+            SbomState.NOT_FOUND -> ProtoSbomState.SBOM_NOT_FOUND
+            SbomState.UNREADABLE -> ProtoSbomState.SBOM_UNREADABLE
+        }
+
+    private fun fromProto(state: ProtoSbomState): SbomState =
+        when (state) {
+            ProtoSbomState.SBOM_FOUND -> {
+                SbomState.FOUND
+            }
+
+            ProtoSbomState.SBOM_NOT_FOUND -> {
+                SbomState.NOT_FOUND
+            }
+
+            ProtoSbomState.SBOM_UNREADABLE -> {
+                SbomState.UNREADABLE
+            }
+
+            ProtoSbomState.SBOM_STATE_UNSPECIFIED, ProtoSbomState.UNRECOGNIZED -> {
+                throw IllegalArgumentException("unrecognized SBOM state on the wire: $state")
+            }
+        }
+
+    private fun toProto(match: SbomMatch): ProtoSbomMatch =
+        when (match) {
+            SbomMatch.UNSPECIFIED -> ProtoSbomMatch.SBOM_MATCH_UNSPECIFIED
+            SbomMatch.MATCHED -> ProtoSbomMatch.SBOM_MATCHED
+            SbomMatch.NOT_LISTED -> ProtoSbomMatch.SBOM_NOT_LISTED
+            SbomMatch.AMBIGUOUS -> ProtoSbomMatch.SBOM_AMBIGUOUS
+        }
+
+    private fun fromProto(match: ProtoSbomMatch): SbomMatch =
+        when (match) {
+            ProtoSbomMatch.SBOM_MATCH_UNSPECIFIED -> {
+                SbomMatch.UNSPECIFIED
+            }
+
+            ProtoSbomMatch.SBOM_MATCHED -> {
+                SbomMatch.MATCHED
+            }
+
+            ProtoSbomMatch.SBOM_NOT_LISTED -> {
+                SbomMatch.NOT_LISTED
+            }
+
+            ProtoSbomMatch.SBOM_AMBIGUOUS -> {
+                SbomMatch.AMBIGUOUS
+            }
+
+            ProtoSbomMatch.UNRECOGNIZED -> {
+                throw IllegalArgumentException("unrecognized SBOM match on the wire: $match")
+            }
+        }
 
     private fun toProto(identity: DependencyIdentity): ProtoDependencyIdentity =
         ProtoDependencyIdentity

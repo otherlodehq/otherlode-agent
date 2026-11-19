@@ -1,5 +1,6 @@
 package dev.otherlode.export
 
+import com.google.protobuf.ByteString
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -39,6 +40,7 @@ import dev.otherlode.proto.ProbeLocation as ProtoProbeLocation
 import dev.otherlode.proto.ProbeManifest as ProtoProbeManifest
 import dev.otherlode.proto.ResourceAttributes as ProtoResourceAttributes
 import dev.otherlode.proto.RoutineKind as ProtoRoutineKind
+import dev.otherlode.proto.SbomMatch as ProtoSbomMatch
 import dev.otherlode.proto.StaticBaseline as ProtoStaticBaseline
 import dev.otherlode.proto.UnreadShape as ProtoUnreadShape
 
@@ -3595,5 +3597,134 @@ class ProtoPayloadCodecTest {
 
         assertEquals(7, wire.unreadShapeValue)
         assertEquals(manifest, ProtoPayloadCodec.decodeProbeManifest(ProtoPayloadCodec.encode(manifest)))
+    }
+
+    private val sbomResource = ResourceAttributes("checkout", "1.0.0", "instance-1", null, "run-1")
+
+    private fun sbomManifest(report: SbomReport?) = ProbeManifest(resource = sbomResource, probes = emptyList(), sbom = report)
+
+    private fun sbomDependency(
+        match: SbomMatch,
+        ref: String?,
+    ) = DependencyLocation(
+        dependencyId = 0,
+        identities = listOf(DependencyIdentity(null, "legacy-utils", "1.0")),
+        identitySource = DependencyIdentitySource.FILENAME,
+        location = "lib/legacy-utils-1.0.jar",
+        discoverySource = DependencyDiscoverySource.STARTUP_CLASSPATH,
+        sbomMatch = match,
+        sbomRef = ref,
+    )
+
+    @Test
+    fun `a manifest's SBOM report round-trips with its components and dependency entries`() {
+        val report =
+            SbomReport(
+                state = SbomState.FOUND,
+                location = "META-INF/sbom/application.cdx.json",
+                rootRef = "app",
+                components =
+                    listOf(
+                        SbomComponent("pkg:maven/org.springframework/spring-core@6.1.0", "org.springframework", "spring-core", "6.1.0"),
+                        SbomComponent("local-lib", null, "local-lib", "1.0"),
+                    ),
+                dependencies =
+                    listOf(
+                        SbomDependency("app", listOf("pkg:maven/org.springframework/spring-core@6.1.0", "local-lib")),
+                        SbomDependency("local-lib", emptyList()),
+                    ),
+            )
+        val manifest = sbomManifest(report)
+
+        val wire = ProtoProbeManifest.parseFrom(ProtoPayloadCodec.encode(manifest))
+
+        assertTrue(wire.hasSbom())
+        assertEquals("", wire.sbom.componentsList[1].group)
+        assertEquals(manifest, ProtoPayloadCodec.decodeProbeManifest(ProtoPayloadCodec.encode(manifest)))
+    }
+
+    @Test
+    fun `an unreadable and a not-found SBOM report round-trip`() {
+        val unreadable = sbomManifest(SbomReport(SbomState.UNREADABLE, reason = "unexpected end of input", location = "/app/bom.json"))
+        val notFound = sbomManifest(SbomReport(SbomState.NOT_FOUND))
+
+        assertEquals(unreadable, ProtoPayloadCodec.decodeProbeManifest(ProtoPayloadCodec.encode(unreadable)))
+        assertEquals(notFound, ProtoPayloadCodec.decodeProbeManifest(ProtoPayloadCodec.encode(notFound)))
+    }
+
+    @Test
+    fun `a dependency's SBOM match and ref round-trip`() {
+        val manifest =
+            ProbeManifest(
+                resource = sbomResource,
+                probes = emptyList(),
+                dependencies =
+                    listOf(
+                        sbomDependency(SbomMatch.MATCHED, "local-lib"),
+                        sbomDependency(SbomMatch.NOT_LISTED, null),
+                        sbomDependency(SbomMatch.AMBIGUOUS, null),
+                    ),
+            )
+
+        val wire = ProtoProbeManifest.parseFrom(ProtoPayloadCodec.encode(manifest))
+
+        assertEquals(ProtoSbomMatch.SBOM_MATCHED, wire.dependenciesList[0].sbomMatch)
+        assertEquals("local-lib", wire.dependenciesList[0].sbomRef)
+        assertEquals("", wire.dependenciesList[1].sbomRef)
+        assertEquals(manifest, ProtoPayloadCodec.decodeProbeManifest(ProtoPayloadCodec.encode(manifest)))
+    }
+
+    @Test
+    fun `a manifest without an SBOM report encodes the bytes it encoded before the SBOM fields existed`() {
+        val manifest =
+            ProbeManifest(
+                resource = sbomResource,
+                probes = emptyList(),
+                dependencies = listOf(sbomDependency(SbomMatch.UNSPECIFIED, null)),
+            )
+        val withoutNewFields =
+            ProtoProbeManifest
+                .newBuilder()
+                .setResource(ProtoProbeManifest.parseFrom(ProtoPayloadCodec.encode(manifest)).resource)
+                .addDependencies(
+                    ProtoDependencyLocation
+                        .newBuilder()
+                        .setDependencyId(0)
+                        .addIdentities(ProtoDependencyIdentity.newBuilder().setArtifactId("legacy-utils").setVersion("1.0"))
+                        .setIdentitySource(ProtoDependencyIdentitySource.FILENAME)
+                        .setLocation("lib/legacy-utils-1.0.jar")
+                        .setDiscoverySource(ProtoDependencyDiscoverySource.STARTUP_CLASSPATH),
+                ).build()
+
+        val encoded = ProtoPayloadCodec.encode(manifest)
+
+        assertEquals(withoutNewFields.toByteString(), ByteString.copyFrom(encoded))
+        assertFalse(ProtoProbeManifest.parseFrom(encoded).hasSbom())
+        assertEquals(null, ProtoPayloadCodec.decodeProbeManifest(encoded).sbom)
+    }
+
+    @Test
+    fun `a dependency's SBOM ref is set exactly when it matched`() {
+        assertFailsWith<IllegalArgumentException> { sbomDependency(SbomMatch.MATCHED, null) }
+        assertFailsWith<IllegalArgumentException> { sbomDependency(SbomMatch.NOT_LISTED, "x") }
+        assertFailsWith<IllegalArgumentException> { sbomDependency(SbomMatch.UNSPECIFIED, "x") }
+        assertFailsWith<IllegalArgumentException> { sbomDependency(SbomMatch.MATCHED, "") }
+        assertFailsWith<IllegalArgumentException> { sbomDependency(SbomMatch.NOT_LISTED, "") }
+    }
+
+    @Test
+    fun `an SBOM report weighs its components, dependency entries and depends-on strings`() {
+        val bare = ProtoPayloadCodec.weightOf(sbomManifest(null))
+        val report =
+            SbomReport(
+                state = SbomState.FOUND,
+                components = listOf(SbomComponent("a", null, "a", "1"), SbomComponent("b", null, "b", "1")),
+                dependencies = listOf(SbomDependency("a", listOf("b")), SbomDependency("b", emptyList())),
+            )
+
+        val weight = ProtoPayloadCodec.weightOf(sbomManifest(report))
+
+        assertEquals(bare.elements + 1 + 2 + 2 + 1, weight.elements)
+        assertTrue(weight.bytes > bare.bytes)
     }
 }

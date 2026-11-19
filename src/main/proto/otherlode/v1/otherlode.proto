@@ -710,6 +710,10 @@ message ProbeManifest {
   bool class_listing_blind = 23;
   // The same as DeltaBatch.starting.
   bool starting = 24;
+  // The application's SBOM, sent whole once the run's dependency listing has run, and again until a
+  // manifest carrying it is confirmed. No DependencyLocation of the run is sent before that, so a run
+  // whose dependencies arrive with no SbomReport comes from an agent that does not read SBOMs.
+  SbomReport sbom = 25;
 }
 
 // Evidence that a framework's own routing loaded in this JVM: every class of one of the marker's
@@ -1017,6 +1021,65 @@ message DependencyLocation {
   DependencyDiscoverySource discovery_source = 5;
   // Total classes in the jar, set when the listing knows it.
   optional int32 class_count = 6;
+  // How this dependency relates to the run's SBOM. SBOM_MATCH_UNSPECIFIED when the run sent no
+  // readable SBOM. The SBOM never changes a dependency's identity, and its coordinates apply only to
+  // a dependency whose identity_source is FILENAME.
+  SbomMatch sbom_match = 7;
+  // The bom-ref of the SbomComponent this dependency matched. Set exactly when sbom_match is
+  // SBOM_MATCHED.
+  string sbom_ref = 8;
+}
+
+// Whether the agent found and read the application's SBOM.
+enum SbomState {
+  SBOM_STATE_UNSPECIFIED = 0;
+  // Found and read.
+  SBOM_FOUND = 1;
+  // No SBOM at any place the agent looks.
+  SBOM_NOT_FOUND = 2;
+  // Found, but the agent could not read it. SbomReport.reason says why.
+  SBOM_UNREADABLE = 3;
+}
+
+// How one dependency relates to its run's SBOM.
+enum SbomMatch {
+  // The run had no readable SBOM.
+  SBOM_MATCH_UNSPECIFIED = 0;
+  // Exactly one component fits the dependency.
+  SBOM_MATCHED = 1;
+  // No component fits the dependency.
+  SBOM_NOT_LISTED = 2;
+  // More than one component fits the dependency.
+  SBOM_AMBIGUOUS = 3;
+}
+
+// One component of the SBOM.
+message SbomComponent {
+  // The component's CycloneDX bom-ref, unique within one SbomReport.
+  string ref = 1;
+  // Empty when the component has no group.
+  string group = 2;
+  string name = 3;
+  string version = 4;
+}
+
+// One entry of the SBOM's dependencies section: the components that ref depends on.
+message SbomDependency {
+  string ref = 1;
+  repeated string depends_on = 2;
+}
+
+// The application's SBOM as the agent read it, on one manifest or more of its run, always whole.
+message SbomReport {
+  SbomState state = 1;
+  // Set only for SBOM_UNREADABLE.
+  string reason = 2;
+  // For display only, such as the file path or the jar entry. Empty for SBOM_NOT_FOUND.
+  string location = 3;
+  // The bom-ref of the SBOM's metadata component.
+  string root_ref = 4;
+  repeated SbomComponent components = 5;
+  repeated SbomDependency dependencies = 6;
 }
 
 // loaded_classes_total counts distinct class names ever seen loaded from the dependency. It is
