@@ -83,7 +83,12 @@ allprojects {
             }
             // These test JVMs start as an installed agent does, so agent loggers reach java.util.logging
             // whatever order the tests run in.
-            val bootstrapJar = rootProject.project(":bootstrap").tasks.named<Jar>("jar").flatMap { it.archiveFile }
+            val bootstrapJar =
+                rootProject
+                    .project(":bootstrap")
+                    .tasks
+                    .named<Jar>("jar")
+                    .flatMap { it.archiveFile }
             inputs.file(bootstrapJar)
             jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Xbootclasspath/a:${bootstrapJar.get().asFile.absolutePath}") })
         }
@@ -263,9 +268,14 @@ val verifyAgentJar by tasks.registering {
             val naming =
                 names
                     .filter { it.endsWith(".class") }
-                    .filter { "java/util/logging/Logger" in String(zip.getInputStream(zip.getEntry(it)).use { s -> s.readBytes() }, Charsets.ISO_8859_1) }
+                    .filter {
+                        "java/util/logging/Logger" in
+                            String(zip.getInputStream(zip.getEntry(it)).use { s -> s.readBytes() }, Charsets.ISO_8859_1)
+                    }
             check(naming.isEmpty()) {
-                "agent classes must not name java.util.logging.Logger, whose first use creates the application's LogManager: ${naming.take(10)}"
+                "agent classes must not name java.util.logging.Logger, whose first use creates the application's LogManager: ${naming.take(
+                    10,
+                )}"
             }
             val loose = names.filter { it.startsWith("dev/otherlode/bootstrap/") && it.endsWith(".class") }
             check(loose.isEmpty()) {
@@ -289,8 +299,10 @@ val verifyAgentJar by tasks.registering {
             val parameterNameRewrite = "dev.otherlode.shaded.kotlinKind"
             val rewrittenLiterals =
                 names
-                    .filter { it.endsWith(".class") && it.startsWith("dev/otherlode/") && thirdPartyShaded.none { prefix -> it.startsWith(prefix) } }
-                    .flatMap { entryName ->
+                    .filter {
+                        it.endsWith(".class") && it.startsWith("dev/otherlode/") &&
+                            thirdPartyShaded.none { prefix -> it.startsWith(prefix) }
+                    }.flatMap { entryName ->
                         val shape = parseClassShape(zip.getInputStream(zip.getEntry(entryName)).use { it.readBytes() })
                         shape.stringConstants
                             .map { constant -> constant.trimStart('[') to constant }

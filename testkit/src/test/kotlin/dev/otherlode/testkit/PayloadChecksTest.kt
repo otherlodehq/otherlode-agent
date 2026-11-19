@@ -66,14 +66,25 @@ class PayloadChecksTest {
         version: String? = null,
         agentVersion: String = "",
         fieldsStripped: Boolean = false,
-    ) = ResourceAttributes(serviceName, version, instance, null, runId, namespace, agentVersion = agentVersion, fieldsStripped = fieldsStripped)
+    ) = ResourceAttributes(
+        serviceName,
+        version,
+        instance,
+        null,
+        runId,
+        namespace,
+        agentVersion = agentVersion,
+        fieldsStripped = fieldsStripped,
+    )
 
     private fun listing(
         resource: ResourceAttributes = resource(),
         listedAt: Long = 1000L,
         chunkIndex: Int = 0,
         chunkCount: Int = 1,
-    ) = ProtoPayloadCodec.encode(ClassListing(resource, listOf("com.acme.A"), IncludeRules(listOf("com.acme")), listedAt, chunkIndex, chunkCount))
+    ) = ProtoPayloadCodec.encode(
+        ClassListing(resource, listOf("com.acme.A"), IncludeRules(listOf("com.acme")), listedAt, chunkIndex, chunkCount),
+    )
 
     private fun baseline(
         resource: ResourceAttributes = resource(),
@@ -276,9 +287,17 @@ class PayloadChecksTest {
         val proto =
             dev.otherlode.proto.ProbeManifest
                 .newBuilder()
-                .setResource(dev.otherlode.proto.ResourceAttributes.newBuilder().setServiceName("svc").setServiceInstanceId("i-1").setRunId("r"))
-                .addClassesFailedToInitialize(dev.otherlode.proto.ClassFailedToInitialize.newBuilder().setClassName("com.acme.A"))
-                .build()
+                .setResource(
+                    dev.otherlode.proto.ResourceAttributes
+                        .newBuilder()
+                        .setServiceName("svc")
+                        .setServiceInstanceId("i-1")
+                        .setRunId("r"),
+                ).addClassesFailedToInitialize(
+                    dev.otherlode.proto.ClassFailedToInitialize
+                        .newBuilder()
+                        .setClassName("com.acme.A"),
+                ).build()
 
         assertEquals(400, post(start(), "manifest", proto.toByteArray()))
         assertEquals(1, collector!!.rejectedPayloads().size)
@@ -289,9 +308,17 @@ class PayloadChecksTest {
         val proto =
             dev.otherlode.proto.ProbeManifest
                 .newBuilder()
-                .setResource(dev.otherlode.proto.ResourceAttributes.newBuilder().setServiceName("svc").setServiceInstanceId("i-1").setRunId("r"))
-                .addDependencies(dev.otherlode.proto.DependencyLocation.newBuilder().setDependencyId(1))
-                .build()
+                .setResource(
+                    dev.otherlode.proto.ResourceAttributes
+                        .newBuilder()
+                        .setServiceName("svc")
+                        .setServiceInstanceId("i-1")
+                        .setRunId("r"),
+                ).addDependencies(
+                    dev.otherlode.proto.DependencyLocation
+                        .newBuilder()
+                        .setDependencyId(1),
+                ).build()
 
         assertEquals(400, post(start(), "manifest", proto.toByteArray()))
         assertEquals(1, collector!!.rejectedPayloads().size)

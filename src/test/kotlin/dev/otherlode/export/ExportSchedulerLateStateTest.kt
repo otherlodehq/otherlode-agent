@@ -27,10 +27,15 @@ class ExportSchedulerLateStateTest {
         val manifests: MutableList<Pair<ProbeManifest, Boolean>> = Collections.synchronizedList(mutableListOf())
         val arrivals: MutableList<ProbeManifest> = Collections.synchronizedList(mutableListOf())
         val baselines: MutableList<StaticBaseline> = Collections.synchronizedList(mutableListOf())
+
         @Volatile var deltaOutcome: (DeltaBatch) -> Exception? = { null }
+
         @Volatile var manifestOutcome: (ProbeManifest) -> Exception? = { null }
+
         @Volatile var beforeManifest: (ProbeManifest) -> Unit = {}
+
         @Volatile var afterDelta: (DeltaBatch) -> Unit = {}
+
         @Volatile var beforeDelta: (DeltaBatch) -> Unit = {}
 
         override fun exportDeltaBatch(batch: DeltaBatch) {
@@ -56,9 +61,10 @@ class ExportSchedulerLateStateTest {
         override fun exportClassListing(listing: ClassListing) {}
 
         fun newestAccepted(): Pair<Long, Long> =
-            (deltas.filter { it.second }.map { it.first.payloadSequence to it.first.countsPendingSince } +
-                manifests.filter { it.second }.map { it.first.payloadSequence to it.first.countsPendingSince })
-                .maxBy { it.first }
+            (
+                deltas.filter { it.second }.map { it.first.payloadSequence to it.first.countsPendingSince } +
+                    manifests.filter { it.second }.map { it.first.payloadSequence to it.first.countsPendingSince }
+            ).maxBy { it.first }
     }
 
     private fun refusal() = ExportFailedException("refused", 413, refused = true)
@@ -101,7 +107,9 @@ class ExportSchedulerLateStateTest {
         val sender = StaticBaselineSender(exporter)
         sender.offer(listOf(StaticBaseline(resource, emptyList(), scannedAt = 1L)))
         val baselinesAfterOffer = exporter.baselines.size
-        val now = java.util.concurrent.atomic.AtomicLong(1_000)
+        val now =
+            java.util.concurrent.atomic
+                .AtomicLong(1_000)
         val scheduler =
             ExportScheduler(config, resource, registry, EndpointRegistry(), exporter, staticBaselineSender = sender, clock = now::get)
         exporter.manifestOutcome = { refusal() }
@@ -161,7 +169,13 @@ class ExportSchedulerLateStateTest {
 
         scheduler.flush()
 
-        assertEquals(0L, exporter.deltas.first().first.countsPendingSince, "the flush's delta batch was stamped before the manifest failed")
+        assertEquals(
+            0L,
+            exporter.deltas
+                .first()
+                .first.countsPendingSince,
+            "the flush's delta batch was stamped before the manifest failed",
+        )
         assertEquals(5_000L, exporter.newestAccepted().second, "a late heartbeat says the unconfirmed manifest is pending")
     }
 
@@ -185,7 +199,12 @@ class ExportSchedulerLateStateTest {
 
         scheduler.flush()
 
-        assertEquals(0L, exporter.deltas.first().first.countsPendingSince)
+        assertEquals(
+            0L,
+            exporter.deltas
+                .first()
+                .first.countsPendingSince,
+        )
         assertEquals(5_000L, exporter.newestAccepted().second, "a late heartbeat says the run is pending")
     }
 
@@ -199,7 +218,12 @@ class ExportSchedulerLateStateTest {
         scheduler.flush()
 
         assertEquals(2, exporter.deltas.size, "the delta side was accepted, so this is no outage")
-        assertEquals(5_000L, exporter.deltas.last().first.countsPendingSince)
+        assertEquals(
+            5_000L,
+            exporter.deltas
+                .last()
+                .first.countsPendingSince,
+        )
     }
 
     @Test
@@ -238,7 +262,12 @@ class ExportSchedulerLateStateTest {
 
         scheduler.flush()
 
-        assertEquals(5_000L, exporter.deltas.last().first.countsPendingSince)
+        assertEquals(
+            5_000L,
+            exporter.deltas
+                .last()
+                .first.countsPendingSince,
+        )
     }
 
     @Test
@@ -246,7 +275,9 @@ class ExportSchedulerLateStateTest {
         val registry = ProbeRegistry()
         registry.recordUnplacedVerificationFailures(1)
         val exporter = Probe()
-        val now = java.util.concurrent.atomic.AtomicLong(5_000L)
+        val now =
+            java.util.concurrent.atomic
+                .AtomicLong(5_000L)
         exporter.manifestOutcome = { refusal() }
         val scheduler = ExportScheduler(config, resource, registry, EndpointRegistry(), exporter, clock = now::get)
 
@@ -269,11 +300,30 @@ class ExportSchedulerLateStateTest {
         val exporter = Probe()
         exporter.manifestOutcome = { refusal() }
         val scheduler =
-            ExportScheduler(config, resource, ProbeRegistry(), EndpointRegistry(), exporter, dependencyRegistry = dependencies, externalClassRegistry = external(dependencies), clock = { 5_000L })
+            ExportScheduler(
+                config,
+                resource,
+                ProbeRegistry(),
+                EndpointRegistry(),
+                exporter,
+                dependencyRegistry = dependencies,
+                externalClassRegistry =
+                    external(
+                        dependencies,
+                    ),
+                clock = {
+                    5_000L
+                },
+            )
 
         scheduler.flush()
 
-        assertTrue(exporter.manifests.single().first.dependenciesListed, "the only manifest is the dependenciesListed one")
+        assertTrue(
+            exporter.manifests
+                .single()
+                .first.dependenciesListed,
+            "the only manifest is the dependenciesListed one",
+        )
         assertEquals(1, exporter.deltas.size, "no heartbeat follows")
         assertTrue(exporter.deltas.all { it.first.countsPendingSince == 0L }, "no payload says pending")
 
@@ -290,11 +340,29 @@ class ExportSchedulerLateStateTest {
         val exporter = Probe()
         exporter.manifestOutcome = { transportFailure() }
         val scheduler =
-            ExportScheduler(config, resource, ProbeRegistry(), EndpointRegistry(), exporter, dependencyRegistry = dependencies, externalClassRegistry = external(dependencies), clock = { 5_000L })
+            ExportScheduler(
+                config,
+                resource,
+                ProbeRegistry(),
+                EndpointRegistry(),
+                exporter,
+                dependencyRegistry = dependencies,
+                externalClassRegistry =
+                    external(
+                        dependencies,
+                    ),
+                clock = {
+                    5_000L
+                },
+            )
 
         scheduler.flush()
 
-        assertTrue(exporter.manifests.single().first.dependenciesListed)
+        assertTrue(
+            exporter.manifests
+                .single()
+                .first.dependenciesListed,
+        )
         assertEquals(1, exporter.deltas.size)
         assertTrue(exporter.deltas.all { it.first.countsPendingSince == 0L })
     }
@@ -328,7 +396,14 @@ class ExportSchedulerLateStateTest {
         }
         exporter.beforeDelta = { if (!it.finalFlush) firstManifestArrived.await(5, TimeUnit.SECONDS) }
         val scheduler =
-            ExportScheduler(config, resource, registryWithHit(), EndpointRegistry(), exporter, dependencyRegistry = dependencyAwaitingDelivery())
+            ExportScheduler(
+                config,
+                resource,
+                registryWithHit(),
+                EndpointRegistry(),
+                exporter,
+                dependencyRegistry = dependencyAwaitingDelivery(),
+            )
 
         try {
             scheduler.flushOnShutdown(Duration.ofMillis(2_500))
@@ -350,7 +425,14 @@ class ExportSchedulerLateStateTest {
         exporter.beforeManifest = { firstManifestArrived.countDown() }
         exporter.beforeDelta = { if (!it.finalFlush) firstManifestArrived.await(5, TimeUnit.SECONDS) }
         val scheduler =
-            ExportScheduler(config, resource, registryWithHit(), EndpointRegistry(), exporter, dependencyRegistry = dependencyAwaitingDelivery())
+            ExportScheduler(
+                config,
+                resource,
+                registryWithHit(),
+                EndpointRegistry(),
+                exporter,
+                dependencyRegistry = dependencyAwaitingDelivery(),
+            )
 
         scheduler.flushOnShutdown(Duration.ofSeconds(5))
 
@@ -372,7 +454,14 @@ class ExportSchedulerLateStateTest {
         }
         exporter.beforeDelta = { if (!it.finalFlush) firstManifestArrived.await(5, TimeUnit.SECONDS) }
         val scheduler =
-            ExportScheduler(config, resource, registryWithHit(), EndpointRegistry(), exporter, dependencyRegistry = dependencyAwaitingDelivery())
+            ExportScheduler(
+                config,
+                resource,
+                registryWithHit(),
+                EndpointRegistry(),
+                exporter,
+                dependencyRegistry = dependencyAwaitingDelivery(),
+            )
 
         try {
             scheduler.flushOnShutdown(Duration.ofMillis(5_000))
@@ -404,7 +493,16 @@ class ExportSchedulerLateStateTest {
     fun `the shutdown flush sends the dependenciesListed manifest before its closing batch`() {
         val dependencies = DependencyRegistry().withDeliveredSbomReport().apply { markListingComplete() }
         val exporter = Probe()
-        val scheduler = ExportScheduler(config, resource, ProbeRegistry(), EndpointRegistry(), exporter, dependencyRegistry = dependencies, externalClassRegistry = external(dependencies))
+        val scheduler =
+            ExportScheduler(
+                config,
+                resource,
+                ProbeRegistry(),
+                EndpointRegistry(),
+                exporter,
+                dependencyRegistry = dependencies,
+                externalClassRegistry = external(dependencies),
+            )
 
         scheduler.flushOnShutdown(Duration.ofSeconds(5))
 
@@ -438,7 +536,16 @@ class ExportSchedulerLateStateTest {
         val exporter = Probe()
         val release = CountDownLatch(1)
         exporter.beforeManifest = { release.await(10, TimeUnit.SECONDS) }
-        val scheduler = ExportScheduler(config, resource, ProbeRegistry(), EndpointRegistry(), exporter, dependencyRegistry = dependencies, externalClassRegistry = external(dependencies))
+        val scheduler =
+            ExportScheduler(
+                config,
+                resource,
+                ProbeRegistry(),
+                EndpointRegistry(),
+                exporter,
+                dependencyRegistry = dependencies,
+                externalClassRegistry = external(dependencies),
+            )
 
         try {
             scheduler.flushOnShutdown(Duration.ofMillis(2_500))

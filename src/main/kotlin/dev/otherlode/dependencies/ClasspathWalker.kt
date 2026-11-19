@@ -110,9 +110,7 @@ internal class ClasspathWalker(
     private fun resolve(root: Root): File? =
         when (root.kind) {
             Root.Kind.CLASS_PATH -> canonicalFile(root.file)?.takeIf { it.exists() }
-
             Root.Kind.REFERENCED -> root.file.absoluteFile.takeIf { if (root.isDirectory) it.isDirectory else it.isFile }
-
             Root.Kind.LIBRARY -> root.file.takeIf { it.exists() }
         }
 

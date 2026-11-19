@@ -138,7 +138,9 @@ testing {
                 implementation("net.bytebuddy:byte-buddy:1.18.12")
                 implementation("org.apache.tomcat.embed:tomcat-embed-core:$tomcatVersion")
                 implementation("org.springframework:spring-webmvc:$springVersion")
-                implementation("io.opentelemetry.instrumentation:opentelemetry-spring-webmvc-6.0:$openTelemetryInstrumentationApiTestVersion-alpha")
+                implementation(
+                    "io.opentelemetry.instrumentation:opentelemetry-spring-webmvc-6.0:$openTelemetryInstrumentationApiTestVersion-alpha",
+                )
                 implementation("io.opentelemetry:opentelemetry-sdk:$openTelemetrySdkVersion")
             }
         }
@@ -146,11 +148,35 @@ testing {
 }
 
 val otelAgentTestAgentJar =
-    prefixTestAgentJar("agent", provider { testing.suites.named<JvmTestSuite>("otelAgentTest").get().sources.output })
+    prefixTestAgentJar(
+        "agent",
+        provider {
+            testing.suites
+                .named<JvmTestSuite>("otelAgentTest")
+                .get()
+                .sources.output
+        },
+    )
 val otelAgentFirstTestAgentJar =
-    prefixTestAgentJar("agent-first", provider { testing.suites.named<JvmTestSuite>("otelAgentFirstTest").get().sources.output })
+    prefixTestAgentJar(
+        "agent-first",
+        provider {
+            testing.suites
+                .named<JvmTestSuite>("otelAgentFirstTest")
+                .get()
+                .sources.output
+        },
+    )
 val otelLibraryTestAgentJar =
-    prefixTestAgentJar("library", provider { testing.suites.named<JvmTestSuite>("otelLibraryTest").get().sources.output })
+    prefixTestAgentJar(
+        "library",
+        provider {
+            testing.suites
+                .named<JvmTestSuite>("otelLibraryTest")
+                .get()
+                .sources.output
+        },
+    )
 
 testing.suites.named<JvmTestSuite>("otelAgentTest") {
     targets {

@@ -76,7 +76,10 @@ class ShutdownEndToEndTest {
             "deep access to ApplicationShutdownHooks.hooks: false" in withAgent.output,
             "the agent opens nothing. Output:\n${withAgent.output}",
         )
-        assertFalse("cannot watch the application's shutdown hooks" in withAgent.output, "the weave installed. Output:\n${withAgent.output}")
+        assertFalse(
+            "cannot watch the application's shutdown hooks" in withAgent.output,
+            "the weave installed. Output:\n${withAgent.output}",
+        )
     }
 
     @Test
@@ -89,7 +92,10 @@ class ShutdownEndToEndTest {
             val final = collector.deltas.filter { it.batch.finalFlush }
             assertEquals(1, final.size, "one closing batch. Output:\n${run.output}")
             assertTrue(final.single().atMillis >= hookEnded, "the closing batch came after the hook ended")
-            assertTrue(collector.deltas.any { !it.batch.finalFlush && it.atMillis < hookEnded }, "the early flush went out before the hook ended")
+            assertTrue(
+                collector.deltas.any { !it.batch.finalFlush && it.atMillis < hookEnded },
+                "the early flush went out before the hook ended",
+            )
         }
     }
 

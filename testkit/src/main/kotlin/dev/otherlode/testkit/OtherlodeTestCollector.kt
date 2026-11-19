@@ -310,7 +310,15 @@ public class OtherlodeTestCollector internal constructor(
     internal var clock: () -> Instant = { Instant.now() }
 
     private val endpointOrder: Comparator<EndpointRef> =
-        compareBy({ it.verb }, { it.routeTemplate }, { if (it.isRegexTemplate) 1 else if (it.isServletPatternTemplate) 2 else 0 })
+        compareBy({ it.verb }, { it.routeTemplate }, {
+            if (it.isRegexTemplate) {
+                1
+            } else if (it.isServletPatternTemplate) {
+                2
+            } else {
+                0
+            }
+        })
 
     private val methodOrder: Comparator<ProbeRef> =
         compareBy({ it.className }, { it.methodName }, { it.methodDescriptor })
@@ -1209,7 +1217,10 @@ public class OtherlodeTestCollector internal constructor(
                 changed = true
             }
         }
-        val intoClassFindings = chainEndClass.keys.filterTo(mutableSetOf()) { it.className in findings && chainEndClass[it] == it.className }
+        val intoClassFindings =
+            chainEndClass.keys.filterTo(
+                mutableSetOf(),
+            ) { it.className in findings && chainEndClass[it] == it.className }
         return intoClassFindings to (chainEndClass.keys - intoClassFindings)
     }
 
@@ -1263,7 +1274,9 @@ public class OtherlodeTestCollector internal constructor(
     private fun failedToInitializeNames(): Set<String> {
         if (initializationFailures.isEmpty()) return emptySet()
         val initialized = initializedClassNames()
-        return failedToInitializeByInstance().values.flatten().filterTo(HashSet()) { it !in initialized && it in dynamicallyKnownClassNames }
+        return failedToInitializeByInstance().values.flatten().filterTo(
+            HashSet(),
+        ) { it !in initialized && it in dynamicallyKnownClassNames }
     }
 
     private fun failedToInitializeByInstance(): Map<String, Set<String>> {
@@ -1383,6 +1396,7 @@ public class OtherlodeTestCollector internal constructor(
                 }
             }
         }
+
         fun running(
             instance: String,
             className: String,
@@ -1819,8 +1833,7 @@ public class OtherlodeTestCollector internal constructor(
                     !it.inline &&
                     it.isLookedThrough &&
                     (it.hits > 0L || it.key.method.className in unjudgeable)
-            }
-            .forEach { location ->
+            }.forEach { location ->
                 val key = location.key.method
                 if (key in nodes) return@forEach
                 generatedCallers[key] = NodeInfo(location.line, neverLoaded = false, location.hits, emptySet())
@@ -1915,7 +1928,10 @@ public class OtherlodeTestCollector internal constructor(
                         line = -1,
                         neverLoaded = true,
                         hits = 0L,
-                        edges = overloads.flatMapTo(mutableSetOf()) { declaredMethod -> declaredMethod.calls.map { GuardedEdge(it.copy(guard = null), null) } },
+                        edges =
+                            overloads.flatMapTo(
+                                mutableSetOf(),
+                            ) { declaredMethod -> declaredMethod.calls.map { GuardedEdge(it.copy(guard = null), null) } },
                     )
             }
         }
@@ -2075,8 +2091,9 @@ public class OtherlodeTestCollector internal constructor(
             endpointRefsByIdentity
                 .filterKeys { !noEndpoints }
                 .filterKeys { identity -> (endpointKeysByIdentity[identity]?.sumOf { endpointHitsByKey[it] ?: 0L } ?: 0L) <= 0L }
-                .filterKeys { identity -> endpointKeysByIdentity[identity].orEmpty().none { endpointFrameworkByKey[it] in disabledModules } }
                 .filterKeys { identity ->
+                    endpointKeysByIdentity[identity].orEmpty().none { endpointFrameworkByKey[it] in disabledModules }
+                }.filterKeys { identity ->
                     endpointKeysByIdentity[identity].orEmpty().let { keys ->
                         keys.isEmpty() || keys.any { endpointDiscoverySourceByKey[it] != EndpointDiscoverySource.DISPATCH }
                     }
@@ -2798,17 +2815,17 @@ public class OtherlodeTestCollector internal constructor(
                 val why =
                     holdReasons(instance, evenIfNotLive = true) +
                         listOfNotNull(
-                        "the agent's hook on VerifyError was not installed".takeIf { instance in unwatchedInstances },
-                        unplacedVerificationFailures[instance]?.takeIf { it > 0L }?.let {
-                            if (it ==
-                                1L
-                            ) {
-                                "1 VerifyError message in no read format"
-                            } else {
-                                "$it VerifyError messages in no read format"
-                            }
-                        },
-                    )
+                            "the agent's hook on VerifyError was not installed".takeIf { instance in unwatchedInstances },
+                            unplacedVerificationFailures[instance]?.takeIf { it > 0L }?.let {
+                                if (it ==
+                                    1L
+                                ) {
+                                    "1 VerifyError message in no read format"
+                                } else {
+                                    "$it VerifyError messages in no read format"
+                                }
+                            },
+                        )
                 if (why.isEmpty()) null else "$instance: ${why.joinToString("; ")}"
             }
         check(reasons.isEmpty()) {
@@ -2896,7 +2913,10 @@ public class OtherlodeTestCollector internal constructor(
     // Must match Go's unicode.IsSpace, which the collector's strings.TrimSpace uses.
     private fun isGoSpace(c: Char): Boolean =
         when (c) {
-            '\t', '\n', '\u000B', '\u000C', '\r', ' ', '\u0085', '\u00A0', '\u1680', '\u2028', '\u2029', '\u202F', '\u205F', '\u3000' -> true
+            '\t', '\n', '\u000B', '\u000C', '\r', ' ', '\u0085', '\u00A0',
+            '\u1680', '\u2028', '\u2029', '\u202F', '\u205F', '\u3000',
+            -> true
+
             else -> c in '\u2000'..'\u200A'
         }
 
@@ -2925,15 +2945,30 @@ public class OtherlodeTestCollector internal constructor(
         manifest.unreportedClasses.forEachIndexed { i, c ->
             if (!inTimeRange(c.firstSeenUnreportedAt)) return outOfRange("unreported_classes", i, "first_seen_unreported_at")
         }
-        manifest.failedClasses.forEachIndexed { i, c -> if (!inTimeRange(c.withheldAt)) return outOfRange("failed_classes", i, "withheld_at") }
+        manifest.failedClasses.forEachIndexed {
+            i,
+            c,
+            ->
+            if (!inTimeRange(c.withheldAt)) return outOfRange("failed_classes", i, "withheld_at")
+        }
         manifest.classesFailedToInitialize.forEachIndexed { i, c ->
             if (!inTimeRange(c.observedAt)) return outOfRange("classes_failed_to_initialize", i, "observed_at")
         }
-        manifest.skippedClasses.forEachIndexed { i, c -> if (!inTimeRange(c.skippedAt)) return outOfRange("skipped_classes", i, "skipped_at") }
+        manifest.skippedClasses.forEachIndexed {
+            i,
+            c,
+            ->
+            if (!inTimeRange(c.skippedAt)) return outOfRange("skipped_classes", i, "skipped_at")
+        }
         manifest.disabledEndpointModules.forEachIndexed { i, m ->
             if (!inTimeRange(m.disabledAt)) return outOfRange("disabled_endpoint_modules", i, "disabled_at")
         }
-        manifest.frameworkMarkers.forEachIndexed { i, m -> if (!inTimeRange(m.seenAt)) return outOfRange("framework_markers", i, "seen_at") }
+        manifest.frameworkMarkers.forEachIndexed {
+            i,
+            m,
+            ->
+            if (!inTimeRange(m.seenAt)) return outOfRange("framework_markers", i, "seen_at")
+        }
         return null
     }
 

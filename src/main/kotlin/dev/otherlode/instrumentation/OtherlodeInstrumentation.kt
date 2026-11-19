@@ -192,8 +192,7 @@ class OtherlodeInstrumentation(
                 AgentBuilder.RawMatcher { type, classLoader, _, classBeingRedefined, _ ->
                     classBeingRedefined != null && !isWoven(type, classLoader)
                 },
-            )
-            .with(AgentBuilder.InitializationStrategy.NoOp.INSTANCE)
+            ).with(AgentBuilder.InitializationStrategy.NoOp.INSTANCE)
             .with(AgentBuilder.DescriptionStrategy.Default.POOL_ONLY)
             .with(classFileCache.locationStrategy())
             .with(AgentBuilder.PoolStrategy.Default.FAST)
@@ -204,8 +203,7 @@ class OtherlodeInstrumentation(
             .type(typeMatcher())
             .transform { builder, typeDescription, classLoader, _, protectionDomain ->
                 instrument(builder, typeDescription, classLoader, protectionDomain)
-            }
-            .makeRaw() as ResettableClassFileTransformer
+            }.makeRaw() as ResettableClassFileTransformer
 
     private fun ignoredNames(): ElementMatcher.Junction<TypeDescription> =
         nameStartsWith<TypeDescription>(TypeMatchPolicy.BYTE_BUDDY_PACKAGE_PREFIX)

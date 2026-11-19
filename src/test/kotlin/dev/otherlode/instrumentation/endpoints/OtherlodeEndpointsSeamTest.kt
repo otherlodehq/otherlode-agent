@@ -172,7 +172,11 @@ class OtherlodeEndpointsSeamTest {
         assertEquals(declareModule, declareCall.module)
         assertSame(declareObject, declareCall.frameworkObject)
 
-        assertEquals(4, resolver.disableCalls.size, "a disable recorded with the buffer full still replays, and each module that lost a record is disabled")
+        assertEquals(
+            4,
+            resolver.disableCalls.size,
+            "a disable recorded with the buffer full still replays, and each module that lost a record is disabled",
+        )
         assertEquals(
             setOf(registerModule, declareOverflowModule),
             resolver.disableCalls

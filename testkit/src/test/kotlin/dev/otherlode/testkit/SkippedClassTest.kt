@@ -212,8 +212,7 @@ class SkippedClassTest {
         hits("i-1", 3 to 0)
     }
 
-    private fun declaredS() =
-        DeclaredClass("com.acme.S", listOf(DeclaredMethod("go", "()V", calls = listOf(call("com.acme.T", "a")))))
+    private fun declaredS() = DeclaredClass("com.acme.S", listOf(DeclaredMethod("go", "()V", calls = listOf(call("com.acme.T", "a")))))
 
     @Test
     fun `a declared method of a skipped class blocks its callee`() {
@@ -268,7 +267,12 @@ class SkippedClassTest {
         manifest(instance, probes, skipped = skipped)
         val kinds = probes.associate { (it.classId to it.probeIndex) to it.kind }
         exporter.exportDeltaBatch(
-            DeltaBatch(resource(instance), hit.map { (classId, index) -> ProbeDelta(classId, index, kinds.getValue(classId to index), 1L, 5L) }),
+            DeltaBatch(
+                resource(instance),
+                hit.map { (classId, index) ->
+                    ProbeDelta(classId, index, kinds.getValue(classId to index), 1L, 5L)
+                },
+            ),
         )
     }
 
@@ -284,7 +288,13 @@ class SkippedClassTest {
     fun `a never-hit lambda whose only creator is a never-hit method of a skipped class stays a never-hit row`() {
         val probes =
             listOf(
-                method(1, 0, "com.acme.X", "m", calls = listOf(CallEdge("com.acme.Y", "lambda\$0", "()V", false, kind = CallEdgeKind.CREATES))),
+                method(
+                    1,
+                    0,
+                    "com.acme.X",
+                    "m",
+                    calls = listOf(CallEdge("com.acme.Y", "lambda\$0", "()V", false, kind = CallEdgeKind.CREATES)),
+                ),
                 ProbeLocation(2, 0, ProbeKind.METHOD, "com.acme.Y", "lambda\$0", "()V", 1, null, static = true, lambdaBody = true),
                 method(2, 1, "com.acme.Y", "k"),
             )
@@ -316,7 +326,11 @@ class SkippedClassTest {
 
     @Test
     fun `a hit method of a skipped class is still a hit caller`() {
-        sendWithHits("i-1", listOf(method(1, 0, "com.acme.X", "go", calls = listOf(call("com.acme.T", "a"))), method(2, 0, "com.acme.T", "a")), 1 to 0)
+        sendWithHits(
+            "i-1",
+            listOf(method(1, 0, "com.acme.X", "go", calls = listOf(call("com.acme.T", "a"))), method(2, 0, "com.acme.T", "a")),
+            1 to 0,
+        )
         manifest("i-2", emptyList(), skipped = listOf("com.acme.X"))
 
         val cluster = collector.unreachedClusters().single()
@@ -326,7 +340,12 @@ class SkippedClassTest {
 
     @Test
     fun `a class one instance both probed and skipped gets no never-hit row`() {
-        sendWithHits("i-1", listOf(method(1, 0, "com.acme.X", "m"), method(2, 0, "com.acme.Z", "k")), 2 to 0, skipped = listOf("com.acme.X"))
+        sendWithHits(
+            "i-1",
+            listOf(method(1, 0, "com.acme.X", "m"), method(2, 0, "com.acme.Z", "k")),
+            2 to 0,
+            skipped = listOf("com.acme.X"),
+        )
 
         assertTrue(collector.neverHit().none { it.className == "com.acme.X" }, collector.neverHit().toString())
     }

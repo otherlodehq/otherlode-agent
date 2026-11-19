@@ -12,7 +12,9 @@ import kotlin.test.assertTrue
 @Order(2)
 class AgentTargetSharedCollectorTest {
     @Test
-    fun `the shared collector is still queryable, and is the same instance OtherlodeExtension hands out`(collector: OtherlodeTestCollector) {
+    fun `the shared collector is still queryable, and is the same instance OtherlodeExtension hands out`(
+        collector: OtherlodeTestCollector,
+    ) {
         assertSame(OtherlodeExtension.collector(), collector)
         assertTrue(collector.wasHit("com.example.agenttarget.AgentTarget", "exercised"))
     }

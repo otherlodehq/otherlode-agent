@@ -50,7 +50,10 @@ class DependencyRulesTest {
     @Test
     fun `an unhit manifest method of a class any instance skipped has no evidence`() {
         val report =
-            computeDependencyReport(listOf(instance(references = listOf(method("demo.S", "run", hits = 0)))), skippedClassNames = setOf("demo.S"))
+            computeDependencyReport(
+                listOf(instance(references = listOf(method("demo.S", "run", hits = 0)))),
+                skippedClassNames = setOf("demo.S"),
+            )
 
         assertEquals(DependencyUsage.WITHOUT_EVIDENCE, report.findings.single().status)
     }
@@ -58,7 +61,10 @@ class DependencyRulesTest {
     @Test
     fun `a method of a class one instance skipped is used when another instance hit it`() {
         val report =
-            computeDependencyReport(listOf(instance(references = listOf(method("demo.S", "run", hits = 3)))), skippedClassNames = setOf("demo.S"))
+            computeDependencyReport(
+                listOf(instance(references = listOf(method("demo.S", "run", hits = 3)))),
+                skippedClassNames = setOf("demo.S"),
+            )
 
         assertEquals(DependencyUsage.USED, report.findings.single().status)
     }

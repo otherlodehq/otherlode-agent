@@ -119,7 +119,13 @@ class BaselineUnionAndLivenessTest {
         baseline("i-1", listOf(DeclaredClass("demo.Gone", listOf(DeclaredMethod("run", "()V")), referencedClasses = libReference)))
 
         assertEquals(DependencyUsage.UNREACHED, status())
-        assertTrue(collector.dependency("org.example", "lib").sites.single().neverLoaded)
+        assertTrue(
+            collector
+                .dependency("org.example", "lib")
+                .sites
+                .single()
+                .neverLoaded,
+        )
     }
 
     @Test
@@ -157,7 +163,13 @@ class BaselineUnionAndLivenessTest {
         baseline("i-2", listOf(DeclaredClass("demo.C", listOf(DeclaredMethod("m", "()V", referencedClasses = libReference)))))
 
         assertEquals(DependencyUsage.UNREACHED, status())
-        assertFalse(collector.dependency("org.example", "lib").sites.single().neverLoaded)
+        assertFalse(
+            collector
+                .dependency("org.example", "lib")
+                .sites
+                .single()
+                .neverLoaded,
+        )
     }
 
     @Test
@@ -200,7 +212,8 @@ class BaselineUnionAndLivenessTest {
         methodName: String,
     ) = listOf(CallEdge(className, methodName, "()V", false))
 
-    private fun declaringCaller(callee: List<CallEdge>) = listOf(DeclaredClass("demo.C", listOf(DeclaredMethod("m", "()V", calls = callee))))
+    private fun declaringCaller(callee: List<CallEdge>) =
+        listOf(DeclaredClass("demo.C", listOf(DeclaredMethod("m", "()V", calls = callee))))
 
     private fun graphManifest(instanceId: String) =
         manifest(

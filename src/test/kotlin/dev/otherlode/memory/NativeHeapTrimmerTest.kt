@@ -246,7 +246,13 @@ class NativeHeapTrimmerTest {
 
     @Test
     fun `an error from the logging gate ends the trimmer without a trim`() {
-        NativeHeapTrimmer(Duration.ofMinutes(1), "Linux", { heap }, schedule, awaitLoggingGate = { throw IllegalStateException("gate") }).start()
+        NativeHeapTrimmer(
+            Duration.ofMinutes(1),
+            "Linux",
+            { heap },
+            schedule,
+            awaitLoggingGate = { throw IllegalStateException("gate") },
+        ).start()
 
         schedule.task!!.run()
         schedule.task!!.run()

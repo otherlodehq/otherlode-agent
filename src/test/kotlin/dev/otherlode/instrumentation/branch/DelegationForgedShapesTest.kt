@@ -39,7 +39,14 @@ class DelegationForgedShapesTest {
 
     private fun build(shape: Shape): ByteArray {
         val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
-        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC or Opcodes.ACC_FINAL or Opcodes.ACC_SUPER, CLASS, null, "java/lang/Object", shape.interfaces.toTypedArray())
+        writer.visit(
+            Opcodes.V21,
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_FINAL or Opcodes.ACC_SUPER,
+            CLASS,
+            null,
+            "java/lang/Object",
+            shape.interfaces.toTypedArray(),
+        )
         if (shape.metadata) writer.visitAnnotation("Lkotlin/Metadata;", true).visitEnd()
         shape.fields.forEach { writer.visitField(it.access, it.name, it.descriptor, null, null).visitEnd() }
         writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null).apply {
@@ -142,7 +149,13 @@ class DelegationForgedShapesTest {
     fun `a hand-written method in a class that implements nothing and has no line numbers is not marked, as a Repo over a Dao`() {
         assertEquals(
             GeneratedBy.NONE,
-            mark(delegation(fields = listOf(reusedField), interfaces = emptyList(), constructorLine = false) { forward(field = reusedField) }),
+            mark(
+                delegation(
+                    fields = listOf(reusedField),
+                    interfaces = emptyList(),
+                    constructorLine = false,
+                ) { forward(field = reusedField) },
+            ),
         )
         assertEquals(
             GeneratedBy.NONE,
@@ -154,7 +167,12 @@ class DelegationForgedShapesTest {
     fun `a hand-written decorator that implements the interface and has no line numbers is not marked`() {
         assertEquals(
             GeneratedBy.NONE,
-            mark(delegation(fields = listOf(reusedField), constructorLine = false) { nullCheck(); forward(field = reusedField) }),
+            mark(
+                delegation(fields = listOf(reusedField), constructorLine = false) {
+                    nullCheck()
+                    forward(field = reusedField)
+                },
+            ),
         )
     }
 
@@ -162,12 +180,17 @@ class DelegationForgedShapesTest {
     fun `a reused-field forwarder is marked when the class has line numbers and implements the field's type directly`() {
         assertEquals(
             GeneratedBy.CLASS_DELEGATION,
-            mark(delegation(fields = listOf(reusedField), interfaces = listOf("com/example/target/Extra", DELEGATE)) { forward(field = reusedField) }),
+            mark(
+                delegation(
+                    fields = listOf(reusedField),
+                    interfaces = listOf("com/example/target/Extra", DELEGATE),
+                ) { forward(field = reusedField) },
+            ),
         )
     }
 
     @Test
-    fun `a reused-field forwarder whose field type is not a direct interface of the class is not marked, as for a delegate typed as a sub-interface`() {
+    fun `a reused-field forwarder whose field type is not a direct interface of its class is not marked, as for a sub-interface`() {
         assertEquals(
             GeneratedBy.NONE,
             mark(delegation(fields = listOf(reusedField), interfaces = listOf("com/example/target/Base")) { forward(field = reusedField) }),
@@ -198,30 +221,86 @@ class DelegationForgedShapesTest {
     @Test
     fun `a forwarder whose field is not declared by the class is not marked`() {
         assertEquals(GeneratedBy.NONE, mark(delegation(fields = emptyList())))
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(); forward(fieldOwner = "com/example/target/Other") }))
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck()
+                    forward(fieldOwner = "com/example/target/Other")
+                },
+            ),
+        )
     }
 
     @Test
     fun `a forwarder whose field is declared with another type than the one it calls is not marked`() {
         val field = Field("\$\$delegate_0", "Lcom/example/target/Unrelated;", Opcodes.ACC_PRIVATE or Opcodes.ACC_FINAL)
-        assertEquals(GeneratedBy.NONE, mark(delegation(fields = listOf(field)) { nullCheck(); forward(field = field) }))
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation(fields = listOf(field)) {
+                    nullCheck()
+                    forward(field = field)
+                },
+            ),
+        )
     }
 
     @Test
     fun `a forwarder that calls another name, descriptor or owner is not marked`() {
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(); forward(callName = "other") }))
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(); forward(callDescriptor = "(Ljava/lang/String;)Ljava/lang/Object;") }))
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(); forward(callOwner = "com/example/target/Another") }))
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck()
+                    forward(callName = "other")
+                },
+            ),
+        )
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck()
+                    forward(callDescriptor = "(Ljava/lang/String;)Ljava/lang/Object;")
+                },
+            ),
+        )
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck()
+                    forward(callOwner = "com/example/target/Another")
+                },
+            ),
+        )
     }
 
     @Test
     fun `a forwarder that calls with another opcode is not marked`() {
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(); forward(callOpcode = Opcodes.INVOKESPECIAL) }))
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck()
+                    forward(callOpcode = Opcodes.INVOKESPECIAL)
+                },
+            ),
+        )
     }
 
     @Test
     fun `a forwarder with one instruction more is not marked`() {
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(); forward(extraBeforeReturn = true) }))
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck()
+                    forward(extraBeforeReturn = true)
+                },
+            ),
+        )
         assertEquals(
             GeneratedBy.NONE,
             mark(
@@ -242,16 +321,65 @@ class DelegationForgedShapesTest {
 
     @Test
     fun `a null check that is not kotlinc's, is out of place or is on a slot that is not a parameter is not marked`() {
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(owner = "com/example/target/Checks"); forward() }))
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(name = "other"); forward() }))
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(slot = 0); forward() }))
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(slot = 2); forward() }))
-        assertEquals(GeneratedBy.NONE, mark(delegation { forward(); nullCheck() }))
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck(owner = "com/example/target/Checks")
+                    forward()
+                },
+            ),
+        )
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck(name = "other")
+                    forward()
+                },
+            ),
+        )
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck(slot = 0)
+                    forward()
+                },
+            ),
+        )
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck(slot = 2)
+                    forward()
+                },
+            ),
+        )
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    forward()
+                    nullCheck()
+                },
+            ),
+        )
     }
 
     @Test
     fun `a null check twice on one parameter is not marked`() {
-        assertEquals(GeneratedBy.NONE, mark(delegation { nullCheck(); nullCheck(); forward() }))
+        assertEquals(
+            GeneratedBy.NONE,
+            mark(
+                delegation {
+                    nullCheck()
+                    nullCheck()
+                    forward()
+                },
+            ),
+        )
     }
 
     @Test
@@ -261,8 +389,13 @@ class DelegationForgedShapesTest {
 
     @Test
     fun `a method that is not public, or is static, synthetic or a bridge, is not marked`() {
-        listOf(0, Opcodes.ACC_PROTECTED, Opcodes.ACC_PRIVATE, Opcodes.ACC_PUBLIC or Opcodes.ACC_SYNTHETIC, Opcodes.ACC_PUBLIC or Opcodes.ACC_BRIDGE)
-            .forEach { assertEquals(GeneratedBy.NONE, mark(delegation(access = it)), "access $it") }
+        listOf(
+            0,
+            Opcodes.ACC_PROTECTED,
+            Opcodes.ACC_PRIVATE,
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_SYNTHETIC,
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_BRIDGE,
+        ).forEach { assertEquals(GeneratedBy.NONE, mark(delegation(access = it)), "access $it") }
     }
 
     @Test
@@ -394,15 +527,22 @@ class DelegationForgedShapesTest {
     ): ByteArray {
         val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
         writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC or Opcodes.ACC_SUPER, "com/example/target/Caller", null, "java/lang/Object", null)
-        writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "call", "(L$CLASS;Ljava/lang/String;)Ljava/lang/String;", null, null).apply {
-            visitCode()
-            if (receiver) visitVarInsn(Opcodes.ALOAD, 0)
-            visitVarInsn(Opcodes.ALOAD, 1)
-            visitMethodInsn(opcode, owner, name, DESCRIPTOR, false)
-            visitInsn(Opcodes.ARETURN)
-            visitMaxs(0, 0)
-            visitEnd()
-        }
+        writer
+            .visitMethod(
+                Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC,
+                "call",
+                "(L$CLASS;Ljava/lang/String;)Ljava/lang/String;",
+                null,
+                null,
+            ).apply {
+                visitCode()
+                if (receiver) visitVarInsn(Opcodes.ALOAD, 0)
+                visitVarInsn(Opcodes.ALOAD, 1)
+                visitMethodInsn(opcode, owner, name, DESCRIPTOR, false)
+                visitInsn(Opcodes.ARETURN)
+                visitMaxs(0, 0)
+                visitEnd()
+            }
         writer.visitEnd()
         return writer.toByteArray()
     }

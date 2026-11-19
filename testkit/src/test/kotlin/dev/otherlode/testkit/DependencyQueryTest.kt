@@ -139,9 +139,30 @@ class DependencyQueryTest {
                 ),
         )
 
-        assertEquals(setOf("1.2"), collector.dependency("org.example", "odd:artifact").identities.single().versions)
-        assertEquals(setOf("2.0"), collector.dependency("org.example", "back\\slash").identities.single().versions)
-        assertEquals(setOf("3.0"), collector.dependency("org,example", "comma,artifact").identities.single().versions)
+        assertEquals(
+            setOf("1.2"),
+            collector
+                .dependency("org.example", "odd:artifact")
+                .identities
+                .single()
+                .versions,
+        )
+        assertEquals(
+            setOf("2.0"),
+            collector
+                .dependency("org.example", "back\\slash")
+                .identities
+                .single()
+                .versions,
+        )
+        assertEquals(
+            setOf("3.0"),
+            collector
+                .dependency("org,example", "comma,artifact")
+                .identities
+                .single()
+                .versions,
+        )
     }
 
     @Test
@@ -406,7 +427,10 @@ class DependencyQueryTest {
         deltas(listOf(DependencyDelta(0, 1L, 1L), DependencyDelta(1, 1L, 1L)))
         manifest(externalClasses = listOf(ExternalClass("org.example.Old", 0)))
         baseline(
-            declaredClasses = listOf(DeclaredClass("demo.Legacy", listOf(DeclaredMethod("apply", "()V", referencedClasses = listOf("org.example.Old"))))),
+            declaredClasses =
+                listOf(
+                    DeclaredClass("demo.Legacy", listOf(DeclaredMethod("apply", "()V", referencedClasses = listOf("org.example.Old")))),
+                ),
             externalClasses = listOf(ExternalClass("org.example.Old", 1)),
         )
 
@@ -419,7 +443,10 @@ class DependencyQueryTest {
         manifest(dependencies = listOf(dependency(0, "org.example", "first"), dependency(1, "org.example", "second")))
         deltas(listOf(DependencyDelta(0, 1L, 1L), DependencyDelta(1, 1L, 1L)))
         baseline(
-            declaredClasses = listOf(DeclaredClass("demo.Legacy", listOf(DeclaredMethod("apply", "()V", referencedClasses = listOf("org.example.Old"))))),
+            declaredClasses =
+                listOf(
+                    DeclaredClass("demo.Legacy", listOf(DeclaredMethod("apply", "()V", referencedClasses = listOf("org.example.Old")))),
+                ),
             externalClasses = listOf(ExternalClass("org.example.Old", 1)),
         )
         manifest(externalClasses = listOf(ExternalClass("org.example.Old", 0)))
@@ -632,7 +659,10 @@ class DependencyQueryTest {
         val status = collector.dependency("org.example", "lib")
         assertEquals(DependencyUsage.USED, status.status)
         assertEquals(
-            listOf(DependencyReferenceSite("demo.A", "get", neverLoaded = false), DependencyReferenceSite("demo.Legacy", "apply", neverLoaded = true)),
+            listOf(
+                DependencyReferenceSite("demo.A", "get", neverLoaded = false),
+                DependencyReferenceSite("demo.Legacy", "apply", neverLoaded = true),
+            ),
             status.sites,
         )
     }
@@ -668,7 +698,12 @@ class DependencyQueryTest {
         manifest()
         baseline(
             declaredClasses =
-                listOf(DeclaredClass("demo.Optional", listOf(DeclaredMethod("probe", "()V", referencedClasses = listOf("org.example.Missing"))))),
+                listOf(
+                    DeclaredClass(
+                        "demo.Optional",
+                        listOf(DeclaredMethod("probe", "()V", referencedClasses = listOf("org.example.Missing"))),
+                    ),
+                ),
             externalClasses = listOf(ExternalClass("org.example.Missing", null, absent = true)),
         )
         val starting = startingInstance()

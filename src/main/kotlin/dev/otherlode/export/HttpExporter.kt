@@ -141,7 +141,12 @@ class HttpExporter(
         uri: String,
         e: ProtocolException,
     ): ExportFailedException {
-        val printable = e.message.orEmpty().take(MAX_MESSAGE_CHARS).map { if (it in ' '..'~') it else '?' }.joinToString("")
+        val printable =
+            e.message
+                .orEmpty()
+                .take(MAX_MESSAGE_CHARS)
+                .map { if (it in ' '..'~') it else '?' }
+                .joinToString("")
         return ExportFailedException("otherlode: malformed response from $uri, ${e.javaClass.name}: $printable")
     }
 

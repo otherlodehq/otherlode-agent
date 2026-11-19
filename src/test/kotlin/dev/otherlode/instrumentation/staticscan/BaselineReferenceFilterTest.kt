@@ -208,7 +208,13 @@ class BaselineReferenceFilterTest {
 
         val filtered = BaselineReferenceFilter(dependencies, external).filter(scanReferencingEverything())
 
-        assertEquals(ExternalClass("org.gone.Missing", null, absent = true), filtered.externalClasses.single { it.className == "org.gone.Missing" })
+        assertEquals(
+            ExternalClass("org.gone.Missing", null, absent = true),
+            filtered.externalClasses.single {
+                it.className ==
+                    "org.gone.Missing"
+            },
+        )
         assertTrue(filtered.externalClasses.none { it.className == "org.flat.InDependency" })
     }
 

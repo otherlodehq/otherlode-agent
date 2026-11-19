@@ -166,7 +166,9 @@ object InstallSequenceInChildJvm {
 
     private fun minimalJar(): ByteArray {
         val out = java.io.ByteArrayOutputStream()
-        java.util.jar.JarOutputStream(out).use { }
+        java.util.jar
+            .JarOutputStream(out)
+            .use { }
         return out.toByteArray()
     }
 }

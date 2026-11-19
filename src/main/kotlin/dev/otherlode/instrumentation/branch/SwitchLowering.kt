@@ -441,6 +441,7 @@ internal object SwitchLowering {
     private const val SWITCH_BOOTSTRAPS = "java/lang/runtime/SwitchBootstraps"
     private const val MATCH_EXCEPTION = "java/lang/MatchException"
     private const val INCOMPATIBLE_CLASS_CHANGE = "java/lang/IncompatibleClassChangeError"
+
     // Matched by suffix because the shaded jar relocates `kotlin/` in string literals.
     private const val NO_WHEN_BRANCH_SUFFIX = "/NoWhenBranchMatchedException"
     private const val JAVAC_MAP_PREFIX = "\$SwitchMap\$"

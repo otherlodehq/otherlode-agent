@@ -30,7 +30,7 @@ class BaselineMappingEndToEndTest {
     }
 
     @Test
-    fun `a dependency only a never-loaded class references reads unreached once the baseline arrives, before any manifest maps its classes`() {
+    fun `a dependency only a never-loaded class references reads unreached once the baseline arrives, before a manifest maps it`() {
         val dependencies = DependencyRegistry(indexClassNames = true)
         val id =
             dependencies.register(

@@ -283,7 +283,12 @@ class StaticBaselineChunkerTest {
                         referencing("C", "org.lib.Two", "org.lib.Three"),
                     ),
                 unreadableClasses = emptyList(),
-                externalClasses = listOf(ExternalClass("org.lib.One", 1), ExternalClass("org.lib.Two", 2), ExternalClass("org.lib.Three", 3)),
+                externalClasses =
+                    listOf(
+                        ExternalClass("org.lib.One", 1),
+                        ExternalClass("org.lib.Two", 2),
+                        ExternalClass("org.lib.Three", 3),
+                    ),
             )
 
         val chunks = StaticBaselineChunker.chunk(result, resource, scannedAt = 1L, maxEntriesPerChunk = 5)

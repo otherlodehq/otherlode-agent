@@ -17,6 +17,7 @@ class ExportSchedulerManifestConfirmedTest {
     private class Recorder : Exporter {
         val sent: MutableList<Pair<String, Boolean>> = Collections.synchronizedList(mutableListOf())
         val manifests: MutableList<ProbeManifest> = Collections.synchronizedList(mutableListOf())
+
         @Volatile var failManifests = false
 
         override fun exportDeltaBatch(batch: DeltaBatch) {
@@ -137,7 +138,13 @@ class ExportSchedulerManifestConfirmedTest {
 
         assertEquals(listOf(false), skippedOnly)
         assertTrue(heartbeat.isNotEmpty() && heartbeat.none { it.second }, "a manifest with no class confirmed nothing: $heartbeat")
-        assertTrue(withClass.filter { it.first == "manifest" }.none { it.second }, "the manifest that carries the class is built before: $withClass")
+        assertTrue(
+            withClass
+                .filter {
+                    it.first == "manifest"
+                }.none { it.second },
+            "the manifest that carries the class is built before: $withClass",
+        )
         assertTrue(exporter.sent.isNotEmpty() && exporter.sent.all { it.second }, "now confirmed: ${exporter.sent}")
         assertFalse(skippedOnly.single())
     }

@@ -56,8 +56,14 @@ class ShutdownFlushOverlapTest {
         val exporter =
             ScriptedExporter(onDelta = { batch ->
                 when {
-                    first.getAndSet(false) -> releaseEarly.await()
-                    batch.deltas.any { it.hitsTotal == 2L } -> throw ExportFailedException("413", statusCode = 413, refused = true)
+                    first.getAndSet(false) -> {
+                        releaseEarly.await()
+                    }
+
+                    batch.deltas.any { it.hitsTotal == 2L } -> {
+                        throw ExportFailedException("413", statusCode = 413, refused = true)
+                    }
+
                     batch.deltas.any { it.hitsTotal == 10L } -> {
                         releaseEarly.countDown()
                         Thread.sleep(500)
@@ -131,7 +137,10 @@ class ShutdownFlushOverlapTest {
                             releaseEarly.await()
                             earlyEnded.countDown()
                         }
-                        batch.deltas.any { it.hitsTotal == 2L || it.hitsTotal == 20L } -> finalHitBatches.countDown()
+
+                        batch.deltas.any { it.hitsTotal == 2L || it.hitsTotal == 20L } -> {
+                            finalHitBatches.countDown()
+                        }
                     }
                 },
                 onManifest = { manifest ->
@@ -153,7 +162,11 @@ class ShutdownFlushOverlapTest {
         scheduler.flushOnShutdown(Duration.ofSeconds(5))
 
         val closing = exporter.deltas.single { it.finalFlush }
-        assertEquals(0L, closing.countsPendingSince, "the final flush confirmed every hit batch and chunk, so the closing batch says nothing is pending")
+        assertEquals(
+            0L,
+            closing.countsPendingSince,
+            "the final flush confirmed every hit batch and chunk, so the closing batch says nothing is pending",
+        )
     }
 
     @Test

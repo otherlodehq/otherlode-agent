@@ -497,7 +497,12 @@ class ExportSchedulerTest {
         assertEquals(setOf(TestResources.RUN_ID), runIds.toSet(), "one scheduler must stamp one run id: $runIds")
         assertEquals(
             setOf(resource),
-            (exporter.deltaBatches.map { it.resource } + exporter.manifests.map { it.resource }).map { it.copy(manifestConfirmed = false) }.toSet(),
+            (exporter.deltaBatches.map { it.resource } + exporter.manifests.map { it.resource })
+                .map {
+                    it.copy(
+                        manifestConfirmed = false,
+                    )
+                }.toSet(),
         )
     }
 
@@ -883,8 +888,10 @@ class ExportSchedulerTest {
     }
 
     private fun PendingScenario.payloadsBySequence(): List<Pair<Long, Long>> =
-        (exporter.deltas.map { it.payloadSequence to it.countsPendingSince } + exporter.manifests.map { it.payloadSequence to it.countsPendingSince })
-            .sortedBy { it.first }
+        (
+            exporter.deltas.map { it.payloadSequence to it.countsPendingSince } +
+                exporter.manifests.map { it.payloadSequence to it.countsPendingSince }
+        ).sortedBy { it.first }
 
     @Test
     fun `a refused manifest with accepted delta batches makes the next payloads say pending`() {
@@ -907,7 +914,9 @@ class ExportSchedulerTest {
             assertTrue(next.isNotEmpty())
             assertTrue(next.all { it.countsPendingSince == 5_000L }, "after $failure: ${next.map { it.countsPendingSince }}")
             assertTrue(
-                scenario.exporter.manifests.drop(1).all { it.countsPendingSince == 5_000L },
+                scenario.exporter.manifests
+                    .drop(1)
+                    .all { it.countsPendingSince == 5_000L },
                 "the next flush's manifest resend says pending too",
             )
         }
@@ -978,7 +987,12 @@ class ExportSchedulerTest {
         scenario.flush(at = 5_000)
 
         assertEquals(1, scenario.exporter.manifests.size)
-        assertTrue(scenario.exporter.manifests.single().disabledEndpointModules.isNotEmpty())
+        assertTrue(
+            scenario.exporter.manifests
+                .single()
+                .disabledEndpointModules
+                .isNotEmpty(),
+        )
         assertEquals(5_000L, scenario.flush(at = 9_000).first().countsPendingSince)
     }
 
@@ -997,7 +1011,9 @@ class ExportSchedulerTest {
                 }
             }
         val exporter = StampedExporter()
-        val now = java.util.concurrent.atomic.AtomicLong(5_000L)
+        val now =
+            java.util.concurrent.atomic
+                .AtomicLong(5_000L)
         val scheduler = ExportScheduler(config, resource, registry, EndpointRegistry(), exporter, clock = now::get)
 
         scheduler.flush()
@@ -1599,7 +1615,11 @@ class ExportSchedulerTest {
         assertTrue(afterEarly.isNotEmpty() && afterEarly.none { it }, "the early flush sent batches and none is final: $afterEarly")
         assertEquals(1, exporter.deltaBatches.count { it.finalFlush }, "the final flush ends the run once")
         assertTrue(exporter.deltaBatches.last().finalFlush, "and it is the last batch")
-        assertEquals(5L, exporter.deltaBatches.flatMap { it.deltas }.maxOf { it.hitsTotal }, "the hit made after the early flush went out too")
+        assertEquals(
+            5L,
+            exporter.deltaBatches.flatMap { it.deltas }.maxOf { it.hitsTotal },
+            "the hit made after the early flush went out too",
+        )
     }
 
     @Test
@@ -2962,7 +2982,7 @@ class ExportSchedulerTest {
     }
 
     @Test
-    fun `the confirmation pass runs on every flush while the forward direction runs on the first flush, every tenth after it and the final flush`() {
+    fun `the confirmation pass runs on every flush, and the forward direction on the first, every tenth after it and the final flush`() {
         val registry = ProbeRegistry(confirmsDefinitions = true)
         registry.register("com.example.never.Loaded", layoutHash = 1L, probes = listOf(ProbeMeta(ProbeKind.METHOD, "m", "()V", 1)))
         val sweep = RecordingSweep(ByteBuddyAgent.install(), registry, config)
@@ -3188,7 +3208,11 @@ class ExportSchedulerTest {
         scheduler.flushOnShutdown(Duration.ofSeconds(5))
 
         assertEquals(11, sweep.calls.size, "nothing awaits confirmation, but dependency counting needs the walk on every flush")
-        assertEquals(List(11) { true }, sweep.calls.map { it.runForwardPass }, "the walk is paid anyway, so the forward direction runs with it")
+        assertEquals(
+            List(11) { true },
+            sweep.calls.map { it.runForwardPass },
+            "the walk is paid anyway, so the forward direction runs with it",
+        )
         assertEquals(List(10) { false } + listOf(true), sweep.calls.map { it.final })
     }
 

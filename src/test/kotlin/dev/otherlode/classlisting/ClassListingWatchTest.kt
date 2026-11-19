@@ -211,7 +211,12 @@ class ClassListingWatchTest {
         val early = loadFrom(outside, "com.acme.Outside")
         val watch = watch()
 
-        val names = ClassLister(includes, excludes, read.toString(), onRoots = { roots, listed -> watch.listingRead(roots, listed) { arrayOf(early) } }).list()
+        val names =
+            ClassLister(includes, excludes, read.toString(), onRoots = { roots, listed ->
+                watch.listingRead(roots, listed) {
+                    arrayOf(early)
+                }
+            }).list()
 
         assertTrue(names != null)
         assertTrue(watch.isBlind)
@@ -221,12 +226,20 @@ class ClassListingWatchTest {
     fun `a JDK class under a broad include rule says nothing`() {
         val read = jar("read.jar", "com.acme.Read")
         val watch = ClassListingWatch(listOf("org", "com", "javax"), emptyList())
-        val names = ClassLister(listOf("org", "com", "javax"), emptyList(), read.toString(), onRoots = { roots, listed ->
-            watch.listingRead(roots, listed) { arrayOf(org.w3c.dom.Node::class.java, javax.sql.DataSource::class.java) }
-        }).list()
+        val names =
+            ClassLister(listOf("org", "com", "javax"), emptyList(), read.toString(), onRoots = { roots, listed ->
+                watch.listingRead(roots, listed) { arrayOf(org.w3c.dom.Node::class.java, javax.sql.DataSource::class.java) }
+            }).list()
         assertTrue(names != null)
 
-        watch.transform(org.w3c.dom.Node::class.java.module, null, "org/w3c/dom/Element", null, org.w3c.dom.Node::class.java.protectionDomain, ByteArray(0))
+        watch.transform(
+            org.w3c.dom.Node::class.java.module,
+            null,
+            "org/w3c/dom/Element",
+            null,
+            org.w3c.dom.Node::class.java.protectionDomain,
+            ByteArray(0),
+        )
 
         assertFalse(watch.isBlind)
     }
@@ -268,10 +281,18 @@ class ClassListingWatchTest {
     @Test
     fun `a JDK tool class that the application loader defines says nothing under a broad include rule`() {
         val javac = Class.forName("com.sun.tools.javac.Main")
-        check(javac.classLoader != null && javac.classLoader !== ClassLoader.getPlatformClassLoader()) { "jdk.compiler is on the application loader here" }
+        check(javac.classLoader != null && javac.classLoader !== ClassLoader.getPlatformClassLoader()) {
+            "jdk.compiler is on the application loader here"
+        }
         val read = jar("read.jar", "com.acme.Read")
         val watch = ClassListingWatch(listOf("com"), emptyList())
-        val names = ClassLister(listOf("com"), emptyList(), read.toString(), onRoots = { roots, listed -> watch.listingRead(roots, listed) { arrayOf(javac) } }).list()
+        val names =
+            ClassLister(listOf("com"), emptyList(), read.toString(), onRoots = {
+                roots,
+                listed,
+                ->
+                watch.listingRead(roots, listed) { arrayOf(javac) }
+            }).list()
         assertTrue(names != null)
 
         watch.transform(javac.module, javac.classLoader, "com/sun/tools/javac/Main", null, javac.protectionDomain, ByteArray(0))

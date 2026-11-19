@@ -129,7 +129,11 @@ class FirstFlushSweepTest {
         return scheduler to exporter
     }
 
-    private fun reportedBy(exporter: CollectingExporter): List<String> = exporter.manifests.flatMap { it.unreportedClasses }.map { it.className }
+    private fun reportedBy(exporter: CollectingExporter): List<String> =
+        exporter.manifests
+            .flatMap {
+                it.unreportedClasses
+            }.map { it.className }
 
     @Test
     fun `a class loaded with no transformer offered it is reported by the first flush`() {

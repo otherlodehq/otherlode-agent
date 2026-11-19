@@ -32,9 +32,17 @@ class ShadedCallbackAnnotationFinderTest {
                         null
                     }
 
-                    "equals" -> proxy === args?.get(0)
-                    "hashCode" -> System.identityHashCode(proxy)
-                    else -> "readBytes"
+                    "equals" -> {
+                        proxy === args?.get(0)
+                    }
+
+                    "hashCode" -> {
+                        System.identityHashCode(proxy)
+                    }
+
+                    else -> {
+                        "readBytes"
+                    }
                 }
             }
         val configuredType = loader.loadClass("dev.otherlode.instrumentation.branch.ConfiguredCallbackAnnotations")

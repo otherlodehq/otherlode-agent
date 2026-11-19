@@ -51,9 +51,9 @@ import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import dev.otherlode.testkit.OutsideCaller as RefOutsideCaller
 import dev.otherlode.testkit.OutsideCallerKind as RefOutsideCallerKind
@@ -3944,7 +3944,10 @@ class OtherlodeTestCollectorTest {
 
         exporter.exportDeltaBatch(DeltaBatch(ResourceAttributes("svc", null, "i-1", null, "run-1"), emptyList()))
         exporter.exportDeltaBatch(DeltaBatch(ResourceAttributes("svc", null, "i-2", null, "run-2"), emptyList()))
-        assertEquals(RefOutsideCaller(RefOutsideCallerKind.OVERRIDES_METHOD, "java.lang.Runnable"), target.neverHit().single().outsideCaller)
+        assertEquals(
+            RefOutsideCaller(RefOutsideCallerKind.OVERRIDES_METHOD, "java.lang.Runnable"),
+            target.neverHit().single().outsideCaller,
+        )
     }
 
     @Test

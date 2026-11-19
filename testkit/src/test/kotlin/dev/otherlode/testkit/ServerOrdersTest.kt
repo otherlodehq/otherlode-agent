@@ -158,7 +158,12 @@ class ServerOrdersTest {
 
         val cluster = target.unreachedClusters().single()
         assertEquals(RootKind.CALLED_FROM_OUTSIDE_SCOPE, cluster.rootKind)
-        assertEquals(OutsideCallerKind.OVERRIDES_METHOD.name, cluster.root.outsideCaller?.kind?.name)
+        assertEquals(
+            OutsideCallerKind.OVERRIDES_METHOD.name,
+            cluster.root.outsideCaller
+                ?.kind
+                ?.name,
+        )
         assertEquals("java.lang.Runnable", cluster.root.outsideCaller?.typeName)
     }
 
@@ -217,7 +222,15 @@ class ServerOrdersTest {
                 method(2, 0, "com.acme.A", "<init>"),
                 method(2, 1, "com.acme.A", "a", calls = listOf(creates("com.acme.B", "lambda\$0"))),
                 method(2, 2, "com.acme.A", "lambda\$1", static = true, lambdaBody = true),
-                method(3, 0, "com.acme.B", "lambda\$0", static = true, lambdaBody = true, calls = listOf(creates("com.acme.A", "lambda\$1"))),
+                method(
+                    3,
+                    0,
+                    "com.acme.B",
+                    "lambda\$0",
+                    static = true,
+                    lambdaBody = true,
+                    calls = listOf(creates("com.acme.A", "lambda\$1")),
+                ),
             ),
             1 to 0,
         )
@@ -231,9 +244,22 @@ class ServerOrdersTest {
     fun `a never-hit lambda whose creator chains end in two classes folds into neither finding`() {
         for (creators in listOf(listOf("com.acme.A" to "a", "com.acme.B" to "b"), listOf("com.acme.B" to "b", "com.acme.A" to "a"))) {
             val target = startCollector()
-            val creating = creators.mapIndexed { i, (className, methodName) ->
-                method(if (className == "com.acme.A") 2 else 3, 1 + i, className, methodName, calls = listOf(creates("com.acme.A", "lambda\$0")))
-            }
+            val creating =
+                creators.mapIndexed { i, (className, methodName) ->
+                    method(
+                        if (className ==
+                            "com.acme.A"
+                        ) {
+                            2
+                        } else {
+                            3
+                        },
+                        1 + i,
+                        className,
+                        methodName,
+                        calls = listOf(creates("com.acme.A", "lambda\$0")),
+                    )
+                }
             send(
                 target,
                 "i-1",
@@ -285,8 +311,24 @@ class ServerOrdersTest {
             "i-1",
             listOf(
                 method(1, 0, "com.acme.Main", "main"),
-                method(5, 0, "com.acme.E", "lambda\$0", static = true, lambdaBody = true, calls = listOf(creates("com.acme.E", "lambda\$1"))),
-                method(5, 1, "com.acme.E", "lambda\$1", static = true, lambdaBody = true, calls = listOf(creates("com.acme.E", "lambda\$0"))),
+                method(
+                    5,
+                    0,
+                    "com.acme.E",
+                    "lambda\$0",
+                    static = true,
+                    lambdaBody = true,
+                    calls = listOf(creates("com.acme.E", "lambda\$1")),
+                ),
+                method(
+                    5,
+                    1,
+                    "com.acme.E",
+                    "lambda\$1",
+                    static = true,
+                    lambdaBody = true,
+                    calls = listOf(creates("com.acme.E", "lambda\$0")),
+                ),
             ),
             1 to 0,
         )
@@ -322,7 +364,18 @@ class ServerOrdersTest {
                 Triple("POST", "/a", "path"),
             )
 
-        fun EndpointRef.shape() = Triple(verb, routeTemplate, if (isRegexTemplate) "regex" else if (isServletPatternTemplate) "servlet" else "path")
+        fun EndpointRef.shape() =
+            Triple(
+                verb,
+                routeTemplate,
+                if (isRegexTemplate) {
+                    "regex"
+                } else if (isServletPatternTemplate) {
+                    "servlet"
+                } else {
+                    "path"
+                },
+            )
         assertEquals(expected, target.endpoints().map { it.shape() })
         assertEquals(expected, target.neverCalled().map { it.shape() })
     }
@@ -371,7 +424,12 @@ class ServerOrdersTest {
                     0,
                     "com.acme.Root",
                     "root",
-                    calls = listOf(call("com.acme.Other", "aa", "(Z)V"), call("com.acme.Other", "aa", "(I)V"), call("com.acme.Root", "beta")),
+                    calls =
+                        listOf(
+                            call("com.acme.Other", "aa", "(Z)V"),
+                            call("com.acme.Other", "aa", "(I)V"),
+                            call("com.acme.Root", "beta"),
+                        ),
                 ),
                 method(2, 1, "com.acme.Root", "beta", line = 5),
                 method(3, 0, "com.acme.Other", "aa", "(Z)V", line = 5),
@@ -387,7 +445,13 @@ class ServerOrdersTest {
         val cluster = target.unreachedClusters().single()
         assertEquals(listOf("go(I)V", "go(Z)V"), cluster.reachedFrom.ids())
         assertEquals(listOf("aa(I)V", "aa(Z)V"), cluster.members.ids())
-        assertEquals(listOf("beta()V", "root()V"), cluster.wholeClasses.single().methods.ids())
+        assertEquals(
+            listOf("beta()V", "root()V"),
+            cluster.wholeClasses
+                .single()
+                .methods
+                .ids(),
+        )
         assertEquals(listOf("aa(I)V", "aa(Z)V", "beta()V", "root()V"), cluster.methods.ids())
     }
 
@@ -403,7 +467,11 @@ class ServerOrdersTest {
                     0,
                     "com.acme.Main",
                     "handle",
-                    calls = listOf(CallEdge("com.acme.C", "zero", "()V", virtual = false, guard = 0), CallEdge("com.acme.C", "one", "()V", virtual = false, guard = 1)),
+                    calls =
+                        listOf(
+                            CallEdge("com.acme.C", "zero", "()V", virtual = false, guard = 0),
+                            CallEdge("com.acme.C", "one", "()V", virtual = false, guard = 1),
+                        ),
                     branchSites = listOf(site(0, 1, 2)),
                 ),
                 branch(1, 1, "com.acme.Main", "handle", 0, 0, line = 50),
@@ -479,7 +547,9 @@ class ServerOrdersTest {
     fun `a class listing that arrives first ranks its instance as a manifest would`() {
         val target = startCollector()
         val exporter = HttpExporter(target.exportUrl)
-        exporter.exportClassListing(ClassListing(resource("i-old"), listOf("com.acme.Task"), IncludeRules(emptyList(), emptyList()), listedAt = 1L))
+        exporter.exportClassListing(
+            ClassListing(resource("i-old"), listOf("com.acme.Task"), IncludeRules(emptyList(), emptyList()), listedAt = 1L),
+        )
         send(target, "i-new", listOf(method(1, 0, "com.acme.Task", "run", line = 8)))
         send(target, "i-old", listOf(method(1, 0, "com.acme.Task", "run", line = 4)))
 

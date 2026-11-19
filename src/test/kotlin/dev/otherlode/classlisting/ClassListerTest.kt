@@ -385,8 +385,19 @@ class ClassListerTest {
     fun `a JVM that patches a module gives no listing, in either spelling of the option`() {
         val jar = TestJars.write(dir.resolve("app.jar"), listOf(classEntry("com.acme.A")))
 
-        assertNull(ClassLister(listOf("com.acme"), emptyList(), classPath(jar), jvmArguments = { listOf("--patch-module", "java.base=patch") }).list())
-        assertNull(ClassLister(listOf("com.acme"), emptyList(), classPath(jar), jvmArguments = { listOf("--patch-module=java.base=patch") }).list())
+        assertNull(
+            ClassLister(listOf("com.acme"), emptyList(), classPath(jar), jvmArguments = {
+                listOf("--patch-module", "java.base=patch")
+            }).list(),
+        )
+        assertNull(
+            ClassLister(
+                listOf("com.acme"),
+                emptyList(),
+                classPath(jar),
+                jvmArguments = { listOf("--patch-module=java.base=patch") },
+            ).list(),
+        )
     }
 
     @Test

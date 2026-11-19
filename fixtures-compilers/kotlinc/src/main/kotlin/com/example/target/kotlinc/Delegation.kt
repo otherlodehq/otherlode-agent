@@ -3,9 +3,19 @@ package com.example.target.kotlinc
 interface Shaped {
     fun noArgs(): String
 
-    fun smalls(a: Int, b: Boolean, c: Char, d: Byte, e: Short): Int
+    fun smalls(
+        a: Int,
+        b: Boolean,
+        c: Char,
+        d: Byte,
+        e: Short,
+    ): Int
 
-    fun wides(l: Long, d: Double, f: Float): Long
+    fun wides(
+        l: Long,
+        d: Double,
+        f: Float,
+    ): Long
 
     fun nonNull(text: String): String
 
@@ -21,7 +31,12 @@ interface Shaped {
 
     fun primitiveReturn(): Int
 
-    fun mixed(a: String, b: String?, c: Int, d: List<String>): String
+    fun mixed(
+        a: String,
+        b: String?,
+        c: Int,
+        d: List<String>,
+    ): String
 
     val title: String
 
@@ -137,10 +152,16 @@ class WithCompanion {
         fun noArgs(): String = "no args"
 
         @JvmStatic
-        fun smalls(a: Int, b: Boolean): Int = if (b) a else -a
+        fun smalls(
+            a: Int,
+            b: Boolean,
+        ): Int = if (b) a else -a
 
         @JvmStatic
-        fun wides(l: Long, d: Double): Long = l + d.toLong()
+        fun wides(
+            l: Long,
+            d: Double,
+        ): Long = l + d.toLong()
 
         @JvmStatic
         fun nonNull(text: String): String = text + "!"
@@ -228,7 +249,10 @@ class OverloadedStatic {
     companion object {
         @JvmStatic
         @JvmOverloads
-        fun two(a: Int, b: String = "b"): String = b + a
+        fun two(
+            a: Int,
+            b: String = "b",
+        ): String = b + a
     }
 }
 
@@ -244,11 +268,12 @@ class DelegatesPublicProperty(
     val inner: Other,
 ) : Other by inner
 
-class DelegatesExpression : Other by object : Other {
-    override fun other(text: String): String = text
+class DelegatesExpression :
+    Other by object : Other {
+        override fun other(text: String): String = text
 
-    override val otherName: String = "n"
-}
+        override val otherName: String = "n"
+    }
 
 class ViaSub(
     private val inner: SubOther,

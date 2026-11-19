@@ -150,7 +150,17 @@ class InitGapEvidenceTest {
                 probe(2, 0, "com.acme.C", "helper") +
                 (
                     if (withHealthyOmission) {
-                        listOf(probe(3, 0, "com.acme.Ok", "helper", ProbeKind.OPTIONAL_ARGUMENT, parameterIndex = 0, targetClassName = "com.acme.C"))
+                        listOf(
+                            probe(
+                                3,
+                                0,
+                                "com.acme.Ok",
+                                "helper",
+                                ProbeKind.OPTIONAL_ARGUMENT,
+                                parameterIndex = 0,
+                                targetClassName = "com.acme.C",
+                            ),
+                        )
                     } else {
                         emptyList()
                     }
@@ -233,7 +243,9 @@ class InitGapEvidenceTest {
             initializer(1, "com.acme.PromoResource") + probe(1, 3, "com.acme.PromoResource", "promo"),
             gapHits(Gap.NONE, 1),
             endpoints =
-                listOf(EndpointLocation(1, "GET", "/promo", "/promo", "jaxrs", EndpointDiscoverySource.REGISTRATION, "com.acme.PromoResource")),
+                listOf(
+                    EndpointLocation(1, "GET", "/promo", "/promo", "jaxrs", EndpointDiscoverySource.REGISTRATION, "com.acme.PromoResource"),
+                ),
             instance = "i-2",
         )
 
@@ -247,7 +259,9 @@ class InitGapEvidenceTest {
             initializer(1, "com.acme.PromoResource") + probe(1, 3, "com.acme.PromoResource", "promo"),
             emptyList(),
             endpoints =
-                listOf(EndpointLocation(1, "GET", "/promo", "/promo", "jaxrs", EndpointDiscoverySource.REGISTRATION, "com.acme.PromoResource")),
+                listOf(
+                    EndpointLocation(1, "GET", "/promo", "/promo", "jaxrs", EndpointDiscoverySource.REGISTRATION, "com.acme.PromoResource"),
+                ),
             instance = "i-2",
         )
 
@@ -262,7 +276,9 @@ class InitGapEvidenceTest {
             emptyList(),
             failed = listOf("com.acme.PromoResource"),
             endpoints =
-                listOf(EndpointLocation(1, "GET", "/promo", "/promo", "jaxrs", EndpointDiscoverySource.REGISTRATION, "com.acme.PromoResource")),
+                listOf(
+                    EndpointLocation(1, "GET", "/promo", "/promo", "jaxrs", EndpointDiscoverySource.REGISTRATION, "com.acme.PromoResource"),
+                ),
         )
 
         assertEquals(listOf("/promo"), collector.neverCalled().map { it.routeTemplate })
@@ -427,7 +443,14 @@ class InitGapEvidenceTest {
     private fun accessorScenario(gap: Gap) {
         send(
             initializer(1, "com.acme.Gap") +
-                probe(1, 3, "com.acme.Gap", "access\$000", generatedBy = GeneratedBy.STATIC_FORWARDER, calls = listOf(call("com.acme.D", "helper"))) +
+                probe(
+                    1,
+                    3,
+                    "com.acme.Gap",
+                    "access\$000",
+                    generatedBy = GeneratedBy.STATIC_FORWARDER,
+                    calls = listOf(call("com.acme.D", "helper")),
+                ) +
                 probe(2, 0, "com.acme.D", "helper"),
             gapHits(gap, 1),
             failed = failedNames(gap, "com.acme.Gap"),
@@ -438,7 +461,14 @@ class InitGapEvidenceTest {
     fun `a hit generated method of a class that failed to initialise is still a hit caller`() {
         send(
             initializer(1, "com.acme.Gap") +
-                probe(1, 3, "com.acme.Gap", "access\$000", generatedBy = GeneratedBy.STATIC_FORWARDER, calls = listOf(call("com.acme.D", "helper"))) +
+                probe(
+                    1,
+                    3,
+                    "com.acme.Gap",
+                    "access\$000",
+                    generatedBy = GeneratedBy.STATIC_FORWARDER,
+                    calls = listOf(call("com.acme.D", "helper")),
+                ) +
                 probe(2, 0, "com.acme.D", "helper"),
             gapHits(Gap.FAILED, 1) + (1 to 3),
             failed = listOf("com.acme.Gap"),
@@ -467,7 +497,14 @@ class InitGapEvidenceTest {
     fun `a never-hit generated method of a skipped class blocks its callee`() {
         send(
             listOf(
-                probe(1, 0, "com.acme.X", "access\$000", generatedBy = GeneratedBy.STATIC_FORWARDER, calls = listOf(call("com.acme.D", "helper"))),
+                probe(
+                    1,
+                    0,
+                    "com.acme.X",
+                    "access\$000",
+                    generatedBy = GeneratedBy.STATIC_FORWARDER,
+                    calls = listOf(call("com.acme.D", "helper")),
+                ),
                 probe(2, 0, "com.acme.D", "helper"),
                 probe(3, 0, "com.acme.H", "go"),
             ),

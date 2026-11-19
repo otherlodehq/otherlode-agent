@@ -63,7 +63,15 @@ class KotlinDelegationMatrixTest {
         listOf("noArgs", "smalls", "wides", "nonNull", "nullable", "unitReturn", "unitWithArg", "generic", "list", "mixed").forEach {
             assertEquals(true, it in members, it)
         }
-        listOf("getTitle", "getLevel", "setLevel", "getLabel", "setLabel", "fetch", "fetchUnit").forEach { assertEquals(true, it in members, it) }
+        listOf(
+            "getTitle",
+            "getLevel",
+            "setLevel",
+            "getLabel",
+            "setLabel",
+            "fetch",
+            "fetchUnit",
+        ).forEach { assertEquals(true, it in members, it) }
     }
 
     @ParameterizedTest(name = "kotlinc {0}")
@@ -96,7 +104,9 @@ class KotlinDelegationMatrixTest {
 
     @ParameterizedTest(name = "kotlinc {0}")
     @MethodSource("versions")
-    fun `forwarders of an abstract class, of an inherited member, of a public property and of an object expression are marked`(version: String) {
+    fun `forwarders of an abstract class, of an inherited member, of a public property and of an object expression are marked`(
+        version: String,
+    ) {
         assertDelegated(version, "AbstractDelegating")
         assertDelegated(version, "DelegatesSub")
         assertDelegated(version, "DelegatesPublicProperty", byHand = setOf("getInner"))
@@ -129,16 +139,33 @@ class KotlinDelegationMatrixTest {
         val proxies = members.filter { it.third == GeneratedBy.STATIC_FORWARDER }.map { it.first }
         val expected =
             listOf(
-                "noArgs", "smalls", "wides", "nonNull", "nullable", "unitReturn", "generic", "getStaticValue", "getStaticVar",
-                "setStaticVar", "getComputed", "withBranch", "suspending",
+                "noArgs",
+                "smalls",
+                "wides",
+                "nonNull",
+                "nullable",
+                "unitReturn",
+                "generic",
+                "getStaticValue",
+                "getStaticVar",
+                "setStaticVar",
+                "getComputed",
+                "withBranch",
+                "suspending",
             )
         expected.forEach { assertEquals(true, it in proxies, "$it is a proxy") }
         assertEquals(true, proxies.any { it.startsWith("valued-") })
         assertEquals(true, proxies.any { it.startsWith("givesToken-") })
         assertEquals(expected.size + 2, proxies.size)
         members.filter { it.third == GeneratedBy.NONE }.map { it.first }.let { unmarked ->
-            listOf("<init>", "<clinit>", "instanceMethod", "access\$getStaticValue\$cp", "access\$getStaticVar\$cp", "access\$setStaticVar\$cp")
-                .forEach { assertEquals(true, it in unmarked, "$it stays unmarked") }
+            listOf(
+                "<init>",
+                "<clinit>",
+                "instanceMethod",
+                "access\$getStaticValue\$cp",
+                "access\$getStaticVar\$cp",
+                "access\$setStaticVar\$cp",
+            ).forEach { assertEquals(true, it in unmarked, "$it stays unmarked") }
         }
     }
 
@@ -151,17 +178,28 @@ class KotlinDelegationMatrixTest {
 
     @ParameterizedTest(name = "kotlinc {0}")
     @MethodSource("versions")
-    fun `a proxy through a named companion, an interface companion, a renamed function and an overload is STATIC_FORWARDER`(version: String) {
+    fun `a proxy through a named companion, an interface companion, a renamed function and an overload is STATIC_FORWARDER`(
+        version: String,
+    ) {
         assertProxies(version, "WithNamedCompanion", setOf("create", "none"))
         assertProxies(version, "WithInterfaceCompanion", setOf("make"))
         assertProxies(version, "RenamedStatic", setOf("renamed"))
         assertProxies(version, "OverloadedStatic", setOf("two"))
-        assertEquals(listOf(GeneratedBy.STATIC_FORWARDER, GeneratedBy.STATIC_FORWARDER), entries(version, "OverloadedStatic").filter { it.first == "two" }.map { it.third })
+        assertEquals(
+            listOf(GeneratedBy.STATIC_FORWARDER, GeneratedBy.STATIC_FORWARDER),
+            entries(version, "OverloadedStatic")
+                .filter {
+                    it.first ==
+                        "two"
+                }.map { it.third },
+        )
     }
 
     @ParameterizedTest(name = "kotlinc {0}")
     @MethodSource("versions")
-    fun `a JvmStatic function in an object holds its own body and a private one goes through an accessor, so neither is marked`(version: String) {
+    fun `a JvmStatic function in an object holds its own body and a private one goes through an accessor, so neither is marked`(
+        version: String,
+    ) {
         assertNoneMarked(version, "PlainObjectStatics")
         assertNoneMarked(version, "PrivateStatic")
     }

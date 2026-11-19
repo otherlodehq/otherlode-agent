@@ -417,7 +417,12 @@ class HttpExporterTest {
                             if (next < 0) break
                             seen.append(next.toChar())
                         }
-                        val length = Regex("(?i)content-length: *(\\d+)").find(seen)?.groupValues?.get(1)?.toInt() ?: 0
+                        val length =
+                            Regex("(?i)content-length: *(\\d+)")
+                                .find(seen)
+                                ?.groupValues
+                                ?.get(1)
+                                ?.toInt() ?: 0
                         input.readNBytes(length)
                         connection.getOutputStream().write(statusLine.toByteArray(Charsets.ISO_8859_1))
                         connection.getOutputStream().flush()
@@ -437,7 +442,14 @@ class HttpExporterTest {
         val failure = assertFailsWith<ExportFailedException> { exporter.exportDeltaBatch(emptyBatch) }
 
         assertTrue(failure.message.orEmpty().contains("ProtocolException"), "${failure.message}")
-        assertEquals(200, failure.message.orEmpty().substringAfter("ProtocolException: ").length, "${failure.message}")
+        assertEquals(
+            200,
+            failure.message
+                .orEmpty()
+                .substringAfter("ProtocolException: ")
+                .length,
+            "${failure.message}",
+        )
         assertEquals(false, failure.refused)
         assertEquals(2, connections.get())
         var cause: Throwable? = failure

@@ -20,12 +20,17 @@ class ExportSchedulerStartingTest {
     private val intervalMillis = 60_000L
     private val agentStart = 1_000_000L
 
-    private data class Stamp(val starting: Boolean, val pendingSince: Long)
+    private data class Stamp(
+        val starting: Boolean,
+        val pendingSince: Long,
+    )
 
     private class Recorder : Exporter {
         val deltas: MutableList<DeltaBatch> = Collections.synchronizedList(mutableListOf())
         val manifests: MutableList<ProbeManifest> = Collections.synchronizedList(mutableListOf())
+
         @Volatile var afterStamp: () -> Unit = {}
+
         @Volatile var refuseHitBatches = false
 
         override fun exportDeltaBatch(batch: DeltaBatch) {
@@ -44,9 +49,10 @@ class ExportSchedulerStartingTest {
         override fun exportClassListing(listing: ClassListing) {}
 
         fun stamps(): List<Stamp> =
-            (deltas.map { Triple(it.payloadSequence, it.starting, it.countsPendingSince) } +
-                manifests.map { Triple(it.payloadSequence, it.starting, it.countsPendingSince) })
-                .sortedBy { it.first }
+            (
+                deltas.map { Triple(it.payloadSequence, it.starting, it.countsPendingSince) } +
+                    manifests.map { Triple(it.payloadSequence, it.starting, it.countsPendingSince) }
+            ).sortedBy { it.first }
                 .map { Stamp(it.second, it.third) }
 
         fun clear() {
@@ -62,7 +68,17 @@ class ExportSchedulerStartingTest {
     private val scheduler = scheduler(registry)
 
     private fun scheduler(registry: ProbeRegistry) =
-        ExportScheduler(config, resource, registry, EndpointRegistry(), exporter, clock = now::get, hasStartingPhase = true, monotonicMillis = monotonic::get)
+        ExportScheduler(
+            config,
+            resource,
+            registry,
+            EndpointRegistry(),
+            exporter,
+            clock = now::get,
+            hasStartingPhase = true,
+            monotonicMillis = monotonic::get,
+        )
+
     private var classes = 0
 
     private fun loadClass() {
@@ -77,14 +93,23 @@ class ExportSchedulerStartingTest {
         return exporter.stamps()
     }
 
-    private fun assertStarting(stamps: List<Stamp>, message: String = "") {
+    private fun assertStarting(
+        stamps: List<Stamp>,
+        message: String = "",
+    ) {
         assertTrue(stamps.isNotEmpty(), "no payload: $message")
         assertTrue(stamps.all { it.starting && it.pendingSince == 0L }, "every payload says starting and nothing pending: $stamps $message")
     }
 
-    private fun assertSettled(stamps: List<Stamp>, message: String = "") {
+    private fun assertSettled(
+        stamps: List<Stamp>,
+        message: String = "",
+    ) {
         assertTrue(stamps.isNotEmpty(), "no payload: $message")
-        assertTrue(stamps.all { !it.starting && it.pendingSince == 0L }, "every payload says neither starting nor pending: $stamps $message")
+        assertTrue(
+            stamps.all { !it.starting && it.pendingSince == 0L },
+            "every payload says neither starting nor pending: $stamps $message",
+        )
     }
 
     @Test
@@ -168,9 +193,13 @@ class ExportSchedulerStartingTest {
         assertEquals(0L, late.countsPendingSince)
         assertTrue(!late.starting, "the late heartbeat says starting ended")
         assertTrue(late.deltas.isEmpty(), "the newest payload is a heartbeat")
-        val earlier = exporter.deltas.filter { it !== late }.map { Stamp(it.starting, it.countsPendingSince) } +
-            exporter.manifests.map { Stamp(it.starting, it.countsPendingSince) }
-        assertTrue(earlier.isNotEmpty() && earlier.all { it.starting && it.pendingSince == 0L }, "the flush's own stamps said starting: $earlier")
+        val earlier =
+            exporter.deltas.filter { it !== late }.map { Stamp(it.starting, it.countsPendingSince) } +
+                exporter.manifests.map { Stamp(it.starting, it.countsPendingSince) }
+        assertTrue(
+            earlier.isNotEmpty() && earlier.all { it.starting && it.pendingSince == 0L },
+            "the flush's own stamps said starting: $earlier",
+        )
     }
 
     @Test
@@ -298,9 +327,10 @@ class ExportSchedulerStartingTest {
         flushAt(1_200)
 
         val accepted =
-            (exporter.deltas.filter { it.deltas.isEmpty() }.map { it.payloadSequence to it.countsPendingSince } +
-                exporter.manifests.map { it.payloadSequence to it.countsPendingSince })
-                .sortedBy { it.first }
+            (
+                exporter.deltas.filter { it.deltas.isEmpty() }.map { it.payloadSequence to it.countsPendingSince } +
+                    exporter.manifests.map { it.payloadSequence to it.countsPendingSince }
+            ).sortedBy { it.first }
         assertTrue(accepted.isNotEmpty() && accepted.last().second != 0L, "the newest accepted payload says pending: $accepted")
     }
 
@@ -310,8 +340,15 @@ class ExportSchedulerStartingTest {
         val exporter = Recorder()
         val scheduler =
             ExportScheduler(
-                config, resource, registry, EndpointRegistry(), exporter, maxDeltasPerBatch = 1, clock = now::get,
-                hasStartingPhase = true, monotonicMillis = monotonic::get,
+                config,
+                resource,
+                registry,
+                EndpointRegistry(),
+                exporter,
+                maxDeltasPerBatch = 1,
+                clock = now::get,
+                hasStartingPhase = true,
+                monotonicMillis = monotonic::get,
             )
         val first = registry.register("com.example.A", 1L, listOf(ProbeMeta(ProbeKind.METHOD, "m", "()V", 1)))
         val second = registry.register("com.example.B", 2L, listOf(ProbeMeta(ProbeKind.METHOD, "m", "()V", 1)))
@@ -329,12 +366,19 @@ class ExportSchedulerStartingTest {
         scheduler.flush()
 
         val accepted =
-            (exporter.deltas.filter { it.deltas.isEmpty() || !exporter.refuseHitBatches }.map { it.payloadSequence to it.countsPendingSince } +
-                exporter.manifests.map { it.payloadSequence to it.countsPendingSince })
-                .sortedBy { it.first }
+            (
+                exporter.deltas
+                    .filter {
+                        it.deltas.isEmpty() || !exporter.refuseHitBatches
+                    }.map { it.payloadSequence to it.countsPendingSince } +
+                    exporter.manifests.map { it.payloadSequence to it.countsPendingSince }
+            ).sortedBy { it.first }
         val refusedSequences = exporter.deltas.filter { it.deltas.isNotEmpty() && it.payloadSequence > 2 }.map { it.payloadSequence }
         val newestAccepted = accepted.filter { it.first !in refusedSequences }.maxBy { it.first }
-        assertTrue(newestAccepted.second != 0L, "the newest accepted payload says pending: ${exporter.deltas.map { it.payloadSequence to it.countsPendingSince }}")
+        assertTrue(
+            newestAccepted.second != 0L,
+            "the newest accepted payload says pending: ${exporter.deltas.map { it.payloadSequence to it.countsPendingSince }}",
+        )
     }
 
     @Test

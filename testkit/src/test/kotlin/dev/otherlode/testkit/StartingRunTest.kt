@@ -43,7 +43,8 @@ class StartingRunTest {
         collector.close()
     }
 
-    private fun resource(instanceId: String) = ResourceAttributes("svc", null, instanceId, null, "run-$instanceId", flushIntervalSeconds = flushSeconds)
+    private fun resource(instanceId: String) =
+        ResourceAttributes("svc", null, instanceId, null, "run-$instanceId", flushIntervalSeconds = flushSeconds)
 
     private fun advance(duration: Duration) = now.updateAndGet { it.plus(duration) }
 
@@ -113,7 +114,8 @@ class StartingRunTest {
         ),
     )
 
-    private fun generated(className: String) = DeclaredClass(className, listOf(DeclaredMethod("run", "()V", generatedBy = GeneratedBy.DATA_CLASS)))
+    private fun generated(className: String) =
+        DeclaredClass(className, listOf(DeclaredMethod("run", "()V", generatedBy = GeneratedBy.DATA_CLASS)))
 
     private fun later(block: () -> Unit) =
         thread(isDaemon = true) {
@@ -411,7 +413,13 @@ class StartingRunTest {
     fun `unloadedDependencies answers an empty list while an instance is starting when no dependency would be unloaded`() {
         listLib("i-1", sequence = 1, starting = true)
         exporter.exportDeltaBatch(
-            DeltaBatch(resource("i-1"), emptyList(), dependencyDeltas = listOf(DependencyDelta(0, 1L, 1L)), payloadSequence = 2, starting = true),
+            DeltaBatch(
+                resource("i-1"),
+                emptyList(),
+                dependencyDeltas = listOf(DependencyDelta(0, 1L, 1L)),
+                payloadSequence = 2,
+                starting = true,
+            ),
         )
 
         assertEquals(emptyList(), collector.unloadedDependencies())

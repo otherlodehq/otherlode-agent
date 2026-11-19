@@ -3,12 +3,12 @@ package dev.otherlode.classlisting
 import dev.otherlode.agentLogger
 import dev.otherlode.dependencies.rootKeyOf
 import dev.otherlode.instrumentation.TypeMatchPolicy
+import net.bytebuddy.jar.asm.ClassReader
 import java.lang.System.Logger.Level
 import java.lang.instrument.ClassFileTransformer
 import java.security.ProtectionDomain
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import net.bytebuddy.jar.asm.ClassReader
 
 internal class ClassListingWatch(
     private val includes: List<String>,
@@ -171,7 +171,10 @@ internal class ClassListingWatch(
     }
 
     private companion object {
-        val JDK_VERSION: String? = Any::class.java.module.descriptor?.rawVersion()?.orElse(null)
+        val JDK_VERSION: String? =
+            Any::class.java.module.descriptor
+                ?.rawVersion()
+                ?.orElse(null)
 
         const val MAX_LOCATIONS = 4096
     }

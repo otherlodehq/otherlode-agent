@@ -77,8 +77,13 @@ val serializationRuntimes =
 
 fun serializationRuntimeFor(version: String): String {
     serializationRuntimes[version]?.let { return it }
+
     fun key(release: String) = release.split(".").map(String::toInt)
-    val byRelease = Comparator<List<Int>> { a, b -> a.zip(b).map { (x, y) -> x.compareTo(y) }.firstOrNull { it != 0 } ?: a.size.compareTo(b.size) }
+    val byRelease =
+        Comparator<List<Int>> { a, b ->
+            a.zip(b).map { (x, y) -> x.compareTo(y) }.firstOrNull { it != 0 }
+                ?: a.size.compareTo(b.size)
+        }
     val below =
         serializationRuntimes.keys
             .filter { byRelease.compare(key(it), key(version)) < 0 }
@@ -217,8 +222,17 @@ val mixedTasks =
 
         val library = register("Library", "disable", mixedRoot.dir("lib"), releaseDir.map { it.dir("lib") }, null)
         listOf("all", "all-compatibility").map { mode ->
-            register("Consumer${mode.split("-").joinToString("") { it.replaceFirstChar(Char::uppercase) }}", mode, mixedRoot.dir("consumer"), releaseDir.map { it.dir(mode) }, releaseDir.map { it.dir("lib") })
-                .also { consumer -> consumer.configure { dependsOn(library) } }
+            register(
+                "Consumer${mode.split(
+                    "-",
+                ).joinToString("") { it.replaceFirstChar(Char::uppercase) }}",
+                mode,
+                mixedRoot.dir("consumer"),
+                releaseDir.map {
+                    it.dir(mode)
+                },
+                releaseDir.map { it.dir("lib") },
+            ).also { consumer -> consumer.configure { dependsOn(library) } }
         } + library
     }
 

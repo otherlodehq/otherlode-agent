@@ -185,7 +185,11 @@ class ServiceNameDetectorTest {
         val boot =
             jar(
                 "boot.jar",
-                listOf("BOOT-INF/classes/" to ByteArray(0), entry("BOOT-INF/classes/application.yml", "c"), entry("BOOT-INF/classes/bootstrap.yml", "d")),
+                listOf(
+                    "BOOT-INF/classes/" to ByteArray(0),
+                    entry("BOOT-INF/classes/application.yml", "c"),
+                    entry("BOOT-INF/classes/bootstrap.yml", "d"),
+                ),
             )
         val classes = dir.resolve("classes")
         write("classes/BOOT-INF/classes/application.yaml", "e")

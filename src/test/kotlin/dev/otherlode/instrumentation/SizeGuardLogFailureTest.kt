@@ -122,7 +122,10 @@ class SizeGuardLogFailureTest {
 
     @Test
     fun `a log backend that throws a StackOverflowError on the warning still weaves the class and counts its probes`() {
-        val (registry, cls) = loadHugeEntry("com.example.target.HugeEntryOverflow", throwOnEveryCall = true, failure = { StackOverflowError("deep") })
+        val (registry, cls) =
+            loadHugeEntry("com.example.target.HugeEntryOverflow", throwOnEveryCall = true, failure = {
+                StackOverflowError("deep")
+            })
 
         assertWovenAndCounted(registry, cls)
     }

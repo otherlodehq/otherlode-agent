@@ -67,7 +67,11 @@ object StaticBaselineChunker {
                     .map { mappings.getValue(it) }
                     .toList()
             val weight = (c.methods.size + c.methods.sumOf { it.calls.size } + sites + 1 + references + carried.size).coerceAtLeast(1)
-            val encoded = carried.fold(ProtoPayloadCodec.entryWeight(c)) { total, mapping -> total + ProtoPayloadCodec.baselineEntryWeight(mapping) }
+            val encoded =
+                carried.fold(ProtoPayloadCodec.entryWeight(c)) { total, mapping ->
+                    total +
+                        ProtoPayloadCodec.baselineEntryWeight(mapping)
+                }
             place(c.className, weight, encoded) {
                 declared += c
                 external += carried

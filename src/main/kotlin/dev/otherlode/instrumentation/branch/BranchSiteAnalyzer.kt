@@ -4441,8 +4441,7 @@ object BranchSiteAnalyzer {
     private fun isEnumEntriesAccessor(
         descriptor: String,
         access: Int,
-    ): Boolean =
-        access and Opcodes.ACC_STATIC != 0 && descriptor.startsWith("()L") && descriptor.endsWith(ENUM_ENTRIES_DESCRIPTOR_SUFFIX)
+    ): Boolean = access and Opcodes.ACC_STATIC != 0 && descriptor.startsWith("()L") && descriptor.endsWith(ENUM_ENTRIES_DESCRIPTOR_SUFFIX)
 
     private fun markDataClassMembers(
         internalClassName: String,
@@ -4656,7 +4655,7 @@ object BranchSiteAnalyzer {
         ) {
             val checkedSlot = body[position].substringAfterLast(':').toInt()
             val index = slots.indexOf(checkedSlot)
-            if (index <= lastChecked || parameters[index][0] != 'L' && parameters[index][0] != '[') return false
+            if (index <= lastChecked || (parameters[index][0] != 'L' && parameters[index][0] != '[')) return false
             if (!isParameterNullCheck(body.getOrNull(position + 2))) return false
             lastChecked = index
             position += 3
@@ -4802,7 +4801,14 @@ object BranchSiteAnalyzer {
         }
 
         override fun visitLdcInsn(value: Any?) {
-            tokens += if (value is String) "ldc:$value" else if (value is Int) "int" else "other"
+            tokens +=
+                if (value is String) {
+                    "ldc:$value"
+                } else if (value is Int) {
+                    "int"
+                } else {
+                    "other"
+                }
         }
 
         override fun visitIincInsn(

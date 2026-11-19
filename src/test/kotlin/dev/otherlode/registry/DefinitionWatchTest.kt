@@ -259,10 +259,11 @@ class DefinitionWatchTest {
     @Test
     fun `a retry that makes the watch unwatchable between the read and the miss drops the miss`() {
         val w = pending()
-        val verdict = w.reconcile(false, Long.MAX_VALUE) {
-            w.startAttempt(null, true, next)
-            true
-        }
+        val verdict =
+            w.reconcile(false, Long.MAX_VALUE) {
+                w.startAttempt(null, true, next)
+                true
+            }
         assertEquals(DefinitionWatch.Verdict.PENDING, verdict)
     }
 

@@ -52,8 +52,9 @@ class ClassLister(
         if (modulePath.isNotBlank() || mainModule.isNotBlank()) {
             return refuse("this JVM runs from a module path or a linked image, which the class listing does not read")
         }
-        val arguments = jvmArguments()
-            ?: return refuse("this JVM has no java.management module, so the agent cannot tell whether it patches modules")
+        val arguments =
+            jvmArguments()
+                ?: return refuse("this JVM has no java.management module, so the agent cannot tell whether it patches modules")
         if (upgradeModulePath.isNotBlank() || arguments.any { it == "--patch-module" || it.startsWith("--patch-module=") }) {
             return refuse("this JVM upgrades or patches modules, which the class listing does not read")
         }
@@ -294,5 +295,7 @@ class ClassLister(
 
 private fun inputArguments(): List<String>? {
     if (ModuleLayer.boot().findModule("java.management").isEmpty) return null
-    return java.lang.management.ManagementFactory.getRuntimeMXBean().inputArguments
+    return java.lang.management.ManagementFactory
+        .getRuntimeMXBean()
+        .inputArguments
 }

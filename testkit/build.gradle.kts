@@ -115,17 +115,38 @@ fun kotlinMetadataVersion(bytes: ByteArray): List<Int>? {
     var index = 1
     while (index < pool.size) {
         when (val tag = input.readUnsignedByte()) {
-            1 -> pool[index] = input.readUTF()
-            3 -> pool[index] = input.readInt()
-            4 -> input.skipBytes(4)
+            1 -> {
+                pool[index] = input.readUTF()
+            }
+
+            3 -> {
+                pool[index] = input.readInt()
+            }
+
+            4 -> {
+                input.skipBytes(4)
+            }
+
             5, 6 -> {
                 input.skipBytes(8)
                 index++
             }
-            7, 8, 16, 19, 20 -> input.skipBytes(2)
-            9, 10, 11, 12, 17, 18 -> input.skipBytes(4)
-            15 -> input.skipBytes(3)
-            else -> error("unknown constant pool tag $tag")
+
+            7, 8, 16, 19, 20 -> {
+                input.skipBytes(2)
+            }
+
+            9, 10, 11, 12, 17, 18 -> {
+                input.skipBytes(4)
+            }
+
+            15 -> {
+                input.skipBytes(3)
+            }
+
+            else -> {
+                error("unknown constant pool tag $tag")
+            }
         }
         index++
     }
@@ -174,12 +195,19 @@ fun readElementValue(
             input.skipBytes(4)
             null
         }
+
         '@' -> {
             input.skipBytes(2)
             readAnnotationPairs(input, pool)
         }
-        '[' -> List(input.readUnsignedShort()) { readElementValue(input, pool) }
-        else -> pool[input.readUnsignedShort()].takeIf { tag == 'I' }
+
+        '[' -> {
+            List(input.readUnsignedShort()) { readElementValue(input, pool) }
+        }
+
+        else -> {
+            pool[input.readUnsignedShort()].takeIf { tag == 'I' }
+        }
     }
 
 val verifyTestkitJar by tasks.registering {
@@ -206,7 +234,7 @@ val verifyTestkitJar by tasks.registering {
             val tooNewMetadata =
                 classes.filter { name ->
                     val version = kotlinMetadataVersion(zip.getInputStream(zip.getEntry(name)).use { it.readBytes() })
-                    version != null && (version[0] > 2 || version[0] == 2 && version[1] > 0)
+                    version != null && (version[0] > 2 || (version[0] == 2 && version[1] > 0))
                 }
             check(tooNewMetadata.isEmpty()) {
                 "testkit jar has classes with Kotlin metadata above 2.0, which Kotlin 1.9 cannot read: ${tooNewMetadata.take(10)}"

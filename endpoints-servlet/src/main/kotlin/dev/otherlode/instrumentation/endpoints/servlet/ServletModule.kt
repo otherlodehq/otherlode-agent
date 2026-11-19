@@ -27,6 +27,7 @@ private const val ADVICE = "dev.otherlode.endpoints.servlet.ServletServiceAdvice
 private val NAMESPACES = listOf("javax", "jakarta")
 private val SERVLET_MARKERS = NAMESPACES.map { "$it/servlet/Servlet.class" }
 private val SERVLET_INTERFACES = NAMESPACES.map { "$it.servlet.Servlet" }.toSet()
+
 // Built at run time, since shadowJar rewrites a constant that starts with kotlin.
 private val KOTLIN_PREFIX = listOf("kot", "lin", ".").joinToString("")
 
