@@ -64,6 +64,29 @@ class CycloneDxReaderTest {
     }
 
     @Test
+    fun `a nested component keeps its own scope`() {
+        val index = read(bom("""[{"bom-ref":"a","name":"a","components":[{"bom-ref":"b","name":"b","scope":"optional"}]}]"""))
+
+        assertEquals(listOf(SbomScope.UNSPECIFIED, SbomScope.OPTIONAL), index.report.components.map { it.scope })
+    }
+
+    @Test
+    fun `a reason quotes at most 64 characters of a value from the file`() {
+        val long = "x".repeat(10_000)
+        val reasons =
+            listOf(
+                """{"bomFormat":"$long"}""",
+                bom("""[{"bom-ref":"$long","name":"a"},{"bom-ref":"$long","name":"b"}]"""),
+                bom("""[{"bom-ref":"a","name":"a","scope":"$long"}]"""),
+            ).map { read(it).report.reason.orEmpty() }
+
+        for (reason in reasons) {
+            assertTrue(reason.length < 300, reason)
+            assertTrue("x".repeat(64) + "...\" (10000 characters)" in reason, reason)
+        }
+    }
+
+    @Test
     fun `a scope outside the three CycloneDX values makes the report unreadable and names it`() {
         for (scope in listOf("\"Optional\"", "\"provided\"", "\"\"")) {
             val report = read(bom("""[{"bom-ref":"a","name":"a","scope":$scope}]""")).report
@@ -151,6 +174,8 @@ class CycloneDxReaderTest {
                 """{"bomFormat":"CycloneDX","components":[{"name":3}]}""",
                 """{"bomFormat":"CycloneDX","components":[{"name":"a","version":1}]}""",
                 """{"bomFormat":"CycloneDX","components":[{"name":"a","scope":1}]}""",
+                """{"bomFormat":"CycloneDX","components":[{"name":"a","scope":null}]}""",
+                """{"bomFormat":"CycloneDX","components":[{"name":"a","scope":[]}]}""",
                 """{"bomFormat":"CycloneDX","components":[{"name":"a","hashes":[{"alg":1}]}]}""",
                 """{"bomFormat":"CycloneDX","components":[{"version":"1"}]}""",
                 """{"bomFormat":"CycloneDX","metadata":{"component":{"bom-ref":1}}}""",

@@ -15,6 +15,7 @@ internal object CycloneDxReader {
     const val MAX_ELEMENTS: Long = 50_000
     const val MAX_ENCODED_BYTES: Long = 4L * 1024 * 1024
     const val MAX_KEPT_VALUES: Long = 300_000
+    private const val MAX_QUOTED_CHARS = 64
     private val COMPONENT_FIELDS = setOf("bom-ref", "group", "name", "version", "purl", "scope")
 
     fun read(
@@ -102,20 +103,23 @@ internal object CycloneDxReader {
 
     private fun shape(message: String): Nothing = throw ShapeException(message)
 
+    private fun quoted(value: String): String =
+        if (value.length <= MAX_QUOTED_CHARS) "\"$value\"" else "\"${value.take(MAX_QUOTED_CHARS)}...\" (${value.length} characters)"
+
     private fun build(
         document: JsonValue,
         location: String,
     ): SbomIndex {
         val root = document as? JsonObject ?: shape("the document is not a JSON object")
         val format = root.string("bomFormat", "the document")
-        if (format != "CycloneDX") shape("bomFormat is ${format?.let { "\"$it\"" } ?: "missing"}, not \"CycloneDX\"")
+        if (format != "CycloneDX") shape("bomFormat is ${format?.let(::quoted) ?: "missing"}, not \"CycloneDX\"")
         val rootRef =
             root.obj("metadata", "the document")?.obj("component", "metadata")?.string("bom-ref", "metadata.component")
         val parsed = ArrayList<MatchComponent>()
         collect(root.array("components", "the document"), "components", parsed)
         val dependencies = readDependencies(root.array("dependencies", "the document"))
         val refs = HashSet<String>()
-        parsed.firstOrNull { !refs.add(it.ref) }?.let { shape("more than one component has the bom-ref \"${it.ref}\"") }
+        parsed.firstOrNull { !refs.add(it.ref) }?.let { shape("more than one component has the bom-ref ${quoted(it.ref)}") }
         val report =
             SbomReport(
                 SbomState.FOUND,
@@ -177,7 +181,7 @@ internal object CycloneDxReader {
             "required" -> SbomScope.REQUIRED
             "optional" -> SbomScope.OPTIONAL
             "excluded" -> SbomScope.EXCLUDED
-            else -> shape("$where has the scope \"$scope\", not \"required\", \"optional\" or \"excluded\"")
+            else -> shape("$where has the scope ${quoted(scope)}, not \"required\", \"optional\" or \"excluded\"")
         }
 
     private fun sha1Of(

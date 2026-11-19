@@ -66,7 +66,7 @@ A jar discovered at load can never read as unloaded, because a class from it alr
 
 The agent reads your application's software bill of materials (SBOM) once per run, with the startup listing. An SBOM names each library your build resolved and which library depends on which. The agent sends it, so Otherlode can show which dependency of yours brings a jar in. [The read API](/docs/server/api#get-servicesservicedependencies) shows what Otherlode makes of it.
 
-The SBOM never changes a dependency's identity. A jar keeps the identity above whether or not its run had an SBOM. The dependency carries the `bom-ref` of the component it matched, and the report holds that component's group, name and version.
+The SBOM never changes a dependency's identity. A jar keeps the identity above whether or not its run had an SBOM. The dependency carries the `bom-ref` of the component it matched, and the report holds that component's group, name, version and scope.
 
 ### Where the agent finds the SBOM
 
@@ -94,7 +94,7 @@ A file reads unreadable when it:
 
 - is not valid JSON, is larger than 16 MiB or nests deeper than 64 levels
 - has a `bomFormat` other than `CycloneDX`, or a component with no `name`
-- gives a component a `scope` other than `required`, `optional` or `excluded`
+- gives a component a `scope` that is not `required`, `optional` or `excluded`
 - gives two components the same `bom-ref`
 - would make a report of more than 50,000 elements, or more than 4 MiB encoded. An element is the root, each component, each entry of `dependencies` and each name under a `dependsOn`.
 - holds more than 300,000 of the values the agent reads
