@@ -158,6 +158,34 @@ edit deleted would read as never hit unless a collector learns the old entry
 is superseded, which may need a wire field), and whether that is worth it for a
 development convenience.
 
+### A local one-off run report: to consider
+
+Raised by Luke on 2026-11-19, as a possible free tier like Gatling's open
+source reports. A person attaches the agent to their own service, runs their
+tests or a load script against it, and gets an HTML report at the end. It is
+local only: nothing leaves their machine, so no security review stands
+before it, and it can be a CI build artifact.
+
+What was agreed so far:
+
+- **It reports observations only, never a verdict.** The judging rules live
+  in the server, and a second engine in the agent would drift from it. So
+  the report says what one run saw: the dependencies that loaded no class
+  during the run, each with its path from the SBOM, and the routes the run
+  reached out of those the app registered. It never says "dead" or
+  "unused", and it ends with what one run cannot judge, which production
+  watching can. That also keeps it from standing in for the paid product.
+- **Its value is mostly the dependency cleanup and endpoint coverage of the
+  user's own test or load run.** Method-level results from a short run are
+  what coverage tools already give.
+- **It captures no lead**, so the first step is to try it by hand: offer
+  leads a run on their staging app or CI and send them the report, and
+  learn which findings they care about before building it.
+
+To settle before building: an ADR (the agent writing a report is a new
+decision, beside "the agent reports observations"), how the run ends and
+writes the file, and the report's contents and wording.
+
 ### Flaky framework-marker fixtures
 
 `FrameworkMarkerFixtureTest` forks framework apps that bind a port the
