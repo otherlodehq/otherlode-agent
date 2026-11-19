@@ -53,9 +53,11 @@ collector releases with their change notes.
    the file-name fallback, held but not sent. The review made a jar with
    an unreadable hash ambiguous against a hashed SBOM, made duplicate
    bom-refs unreadable, and bounded the reader's memory by counting
-   elements while it parses. 3b, in progress: sending the report before
-   any dependency entry, `sbomPath`, and `dependencies.md`,
-   `configuration.md` and `data-sent.md`.
+   elements while it parses. 3b landed in `9665bd18`: the report goes
+   out whole before any dependency entry and again until a manifest
+   carrying it is confirmed, each dependency carries its match, and
+   `sbomPath` names the file. The review made a reason hide the home
+   folder only where a path starts with it.
 4. **Server.** See its STATUS.
 
 Deferred, each its own decision: an SBOM uploaded from CI for an
