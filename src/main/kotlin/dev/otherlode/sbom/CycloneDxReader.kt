@@ -6,6 +6,7 @@ import dev.otherlode.export.ResourceAttributes
 import dev.otherlode.export.SbomComponent
 import dev.otherlode.export.SbomDependency
 import dev.otherlode.export.SbomReport
+import dev.otherlode.export.SbomScope
 import dev.otherlode.export.SbomState
 import java.io.InputStream
 import java.net.URLDecoder
@@ -14,7 +15,7 @@ internal object CycloneDxReader {
     const val MAX_ELEMENTS: Long = 50_000
     const val MAX_ENCODED_BYTES: Long = 4L * 1024 * 1024
     const val MAX_KEPT_VALUES: Long = 300_000
-    private val COMPONENT_FIELDS = setOf("bom-ref", "group", "name", "version", "purl")
+    private val COMPONENT_FIELDS = setOf("bom-ref", "group", "name", "version", "purl", "scope")
 
     fun read(
         stream: InputStream,
@@ -120,7 +121,7 @@ internal object CycloneDxReader {
                 SbomState.FOUND,
                 location = location,
                 rootRef = rootRef?.ifEmpty { null },
-                components = parsed.map { SbomComponent(it.ref, it.group, it.name, it.version) },
+                components = parsed.map { SbomComponent(it.ref, it.group, it.name, it.version, it.scope) },
                 dependencies = dependencies,
             )
         val elements = 1L + parsed.size + dependencies.size + dependencies.sumOf { it.dependsOn.size }
@@ -161,10 +162,23 @@ internal object CycloneDxReader {
                     component.string("version", where).orEmpty(),
                     purl?.let(::classifierOf),
                     sha1Of(component.array("hashes", where), "$where.hashes"),
+                    scopeOf(component.string("scope", where), where),
                 )
             collect(component.array("components", where), "$where.components", into)
         }
     }
+
+    private fun scopeOf(
+        scope: String?,
+        where: String,
+    ): SbomScope =
+        when (scope) {
+            null -> SbomScope.UNSPECIFIED
+            "required" -> SbomScope.REQUIRED
+            "optional" -> SbomScope.OPTIONAL
+            "excluded" -> SbomScope.EXCLUDED
+            else -> shape("$where has the scope \"$scope\", not \"required\", \"optional\" or \"excluded\"")
+        }
 
     private fun sha1Of(
         hashes: JsonArray?,

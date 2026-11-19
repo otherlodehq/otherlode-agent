@@ -11,7 +11,7 @@ the section that the release tooling reads.
 
 ### Added
 
-- **The application's SBOM.** The agent reads the CycloneDX JSON SBOM of your application once per run and sends it with the manifest, so Otherlode can show which dependency of yours brings a jar in. It reads the file `sbomPath` names when it is set, and otherwise the `Sbom-Location` entry of your Spring Boot jar or `META-INF/sbom/application.cdx.json`. The first place that applies decides, even when its file is missing or cannot be read. Each dependency carries its match with a component, by the jar's SHA-1 first and by file name for a component with no hash. A dependency's identity does not change. The agent sends the report before any dependency of the run.
+- **The application's SBOM.** The agent reads the CycloneDX JSON SBOM of your application once per run and sends it with the manifest, so Otherlode can show which dependency of yours brings a jar in. It reads the file `sbomPath` names when it is set, and otherwise the `Sbom-Location` entry of your Spring Boot jar or `META-INF/sbom/application.cdx.json`. The first place that applies decides, even when its file is missing or cannot be read. Each dependency carries its match with a component, by the jar's SHA-1 first and by file name for a component with no hash. A dependency's identity does not change. The report gives each component's `scope` as the SBOM writes it. The agent sends the report before any dependency of the run.
 - **`sbomPath`**, `otherlode.sbom.path` and `OTHERLODE_SBOM_PATH`, names a CycloneDX JSON file for an application that ships its SBOM outside its jar.
 
 ## [0.1.0] - 2026-11-13

@@ -3,6 +3,7 @@ package dev.otherlode.sbom
 import dev.otherlode.export.DependencyIdentity
 import dev.otherlode.export.SbomMatch
 import dev.otherlode.export.SbomReport
+import dev.otherlode.export.SbomScope
 import dev.otherlode.export.SbomState
 
 internal class MatchComponent(
@@ -12,6 +13,7 @@ internal class MatchComponent(
     val version: String,
     val classifier: String?,
     val sha1: String?,
+    val scope: SbomScope = SbomScope.UNSPECIFIED,
 ) {
     val fileNames: Set<String> by lazy {
         val base = if (version.isEmpty()) name else "$name-$version"

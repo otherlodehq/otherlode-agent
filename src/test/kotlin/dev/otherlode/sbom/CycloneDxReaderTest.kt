@@ -1,6 +1,7 @@
 package dev.otherlode.sbom
 
 import dev.otherlode.export.SbomDependency
+import dev.otherlode.export.SbomScope
 import dev.otherlode.export.SbomState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,6 +45,43 @@ class CycloneDxReaderTest {
         val (first, second) = index.report.components
         assertEquals(listOf("a", "g", "n", "1"), listOf(first.ref, first.group, first.name, first.version))
         assertEquals(listOf("b", null, "m", ""), listOf(second.ref, second.group, second.name, second.version))
+    }
+
+    @Test
+    fun `a component keeps its scope as written, and a component with no scope is unspecified`() {
+        val index =
+            read(
+                bom(
+                    """[{"bom-ref":"r","name":"r","scope":"required"},{"bom-ref":"o","name":"o","scope":"optional"},""" +
+                        """{"bom-ref":"e","name":"e","scope":"excluded"},{"bom-ref":"n","name":"n"}]""",
+                ),
+            )
+
+        assertEquals(
+            listOf(SbomScope.REQUIRED, SbomScope.OPTIONAL, SbomScope.EXCLUDED, SbomScope.UNSPECIFIED),
+            index.report.components.map { it.scope },
+        )
+    }
+
+    @Test
+    fun `a scope outside the three CycloneDX values makes the report unreadable and names it`() {
+        for (scope in listOf("\"Optional\"", "\"provided\"", "\"\"")) {
+            val report = read(bom("""[{"bom-ref":"a","name":"a","scope":$scope}]""")).report
+
+            assertEquals(SbomState.UNREADABLE, report.state, scope)
+            assertTrue(report.reason.orEmpty().contains("scope"), report.reason)
+        }
+    }
+
+    @Test
+    fun `the PetClinic SBOM marks only spring-boot-devtools optional, and the Gradle one gives no scope`() {
+        val petclinic = CycloneDxReader.read(resource("petclinic.cdx.json"), "sbom.json").report
+        val gradle = CycloneDxReader.read(resource("gradle-app.cdx.json"), "sbom.json").report
+
+        assertEquals(listOf("spring-boot-devtools"), petclinic.components.filter { it.scope == SbomScope.OPTIONAL }.map { it.name })
+        assertEquals(105, petclinic.components.count { it.scope == SbomScope.REQUIRED })
+        assertTrue(gradle.components.isNotEmpty())
+        assertTrue(gradle.components.all { it.scope == SbomScope.UNSPECIFIED })
     }
 
     @Test
@@ -112,6 +150,7 @@ class CycloneDxReaderTest {
                 """{"bomFormat":"CycloneDX","components":[1]}""",
                 """{"bomFormat":"CycloneDX","components":[{"name":3}]}""",
                 """{"bomFormat":"CycloneDX","components":[{"name":"a","version":1}]}""",
+                """{"bomFormat":"CycloneDX","components":[{"name":"a","scope":1}]}""",
                 """{"bomFormat":"CycloneDX","components":[{"name":"a","hashes":[{"alg":1}]}]}""",
                 """{"bomFormat":"CycloneDX","components":[{"version":"1"}]}""",
                 """{"bomFormat":"CycloneDX","metadata":{"component":{"bom-ref":1}}}""",

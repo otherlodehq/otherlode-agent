@@ -78,7 +78,7 @@ The agent reads the first SBOM it finds, in this order, and does not fall back t
 
 Spring Boot 3.3 and later writes the file at the third place, and names it in the manifest, when your build applies the CycloneDX plugin. Set `sbomPath` for an application that ships its SBOM outside its jar.
 
-The agent reads CycloneDX JSON only. It reads the document's `bomFormat` and the root component's `bom-ref`. From each component it reads the `bom-ref`, `group`, `name`, `version`, SHA-1 hash and the classifier in its package URL. It also reads each `dependsOn` edge, and drops every other field as it reads.
+The agent reads CycloneDX JSON only. It reads the document's `bomFormat` and the root component's `bom-ref`. From each component it reads the `bom-ref`, `group`, `name`, `version`, `scope`, SHA-1 hash and the classifier in its package URL. It also reads each `dependsOn` edge, and drops every other field as it reads.
 
 ### What the report says
 
@@ -94,6 +94,7 @@ A file reads unreadable when it:
 
 - is not valid JSON, is larger than 16 MiB or nests deeper than 64 levels
 - has a `bomFormat` other than `CycloneDX`, or a component with no `name`
+- gives a component a `scope` other than `required`, `optional` or `excluded`
 - gives two components the same `bom-ref`
 - would make a report of more than 50,000 elements, or more than 4 MiB encoded. An element is the root, each component, each entry of `dependencies` and each name under a `dependsOn`.
 - holds more than 300,000 of the values the agent reads

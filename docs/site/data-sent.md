@@ -193,7 +193,7 @@ The `sbom` field is the SBOM that [the agent read](dependencies#reading-your-app
 - the state: found, not found, or unreadable. An unreadable report carries the reason, as the agent logged it.
 - where the agent found it: a file path, or an entry name inside your jar. The agent writes a leading home folder as `~`, as it does for a dependency's location.
 - the `bom-ref` of the root component
-- each component's `bom-ref`, group, name and version
+- each component's `bom-ref`, group, name, version and scope, or no scope when the component gives none
 - each entry of the SBOM's `dependencies` section, a `bom-ref` and the `bom-ref`s it depends on
 
 The agent sends no hash, package URL or other field of the SBOM, and a report that is not found or unreadable holds no components. A dependency's `sbom_match` is `matched`, `not-listed` or `ambiguous`, and `sbom_ref` is the `bom-ref` of the component of a matched dependency. Both are unset when the run's report is not found or unreadable.
