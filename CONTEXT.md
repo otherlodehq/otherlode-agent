@@ -356,7 +356,7 @@ The software bill of materials that the application's build writes in CycloneDX 
 _Avoid_: BOM (a Maven import of managed versions), dependency tree (Maven's printed output, not a file the application carries)
 
 **SBOM match**:
-How a dependency relates to its run's SBOM: *matched* to exactly one component, *not listed* when no component's file name fits the jar, or *ambiguous* when more than one does. A run with no readable SBOM has no matches.
+How a dependency relates to its run's SBOM: *matched* to exactly one component, *not listed* when no component fits the jar by its SHA-1 or, failing that, its file name, or *ambiguous* when the agent cannot single one out. A run with no readable SBOM has no matches.
 
 **SBOM coordinates**:
 The group, name and version that an SBOM gives the component a dependency matched. They name a jar that the agent could identify only by its file name, such as one of Spring's, and never become part of its identity.

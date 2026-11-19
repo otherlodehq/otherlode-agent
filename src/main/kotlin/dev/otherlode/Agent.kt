@@ -23,6 +23,7 @@ import dev.otherlode.export.IncludeRules
 import dev.otherlode.export.IngestNotices
 import dev.otherlode.export.ManifestConfirmedExporter
 import dev.otherlode.export.ResourceAttributes
+import dev.otherlode.export.SbomState
 import dev.otherlode.export.forNewRun
 import dev.otherlode.instrumentation.BootstrapHolder
 import dev.otherlode.instrumentation.BootstrapInstallException
@@ -52,6 +53,8 @@ import dev.otherlode.registry.EndpointRegistry
 import dev.otherlode.registry.ExternalClassRegistry
 import dev.otherlode.registry.FrameworkMarkerRegistry
 import dev.otherlode.registry.ProbeRegistry
+import dev.otherlode.sbom.SbomFinder
+import dev.otherlode.sbom.SbomIndex
 import net.bytebuddy.agent.builder.ResettableClassFileTransformer
 import java.lang.System.Logger.Level
 import java.lang.instrument.Instrumentation
@@ -578,18 +581,25 @@ object Agent {
         }
     }
 
-    private fun dependencyListingRun(
+    internal fun dependencyListingRun(
         config: AgentConfig,
         registry: DependencyRegistry,
-    ): DependencyListingRun {
-        val lister =
-            StartupClasspathLister(
-                config.includePackages,
-                config.excludePackages,
-                onNotADependency = registry::recordNotADependency,
-                keepClassNames = config.staticBaselineEnabled,
-            )
-        return DependencyListingRun {
+        classPath: String = System.getProperty("java.class.path").orEmpty(),
+    ): DependencyListingRun =
+        DependencyListingRun {
+            val sbom =
+                recordSbom(registry) {
+                    SbomFinder(JarClassifier(config.includePackages, config.excludePackages), classPath).find()
+                }
+            val lister =
+                StartupClasspathLister(
+                    config.includePackages,
+                    config.excludePackages,
+                    classPath,
+                    onNotADependency = registry::recordNotADependency,
+                    keepClassNames = config.staticBaselineEnabled,
+                    sbom = sbom,
+                )
             recordAgentJar(
                 Agent::class.java.protectionDomain.codeSource
                     ?.location,
@@ -597,6 +607,24 @@ object Agent {
             )
             runDependencyListing(lister::list, registry)
         }
+
+    internal fun recordSbom(
+        registry: DependencyRegistry,
+        find: () -> SbomIndex,
+    ): SbomIndex {
+        val sbom =
+            try {
+                find()
+            } catch (t: Throwable) {
+                SbomIndex.unreadable(t.message?.let { "${t.javaClass.simpleName}: $it" } ?: t.javaClass.simpleName, null)
+            }
+        registry.recordSbom(sbom)
+        val report = sbom.report
+        if (report.state == SbomState.UNREADABLE) {
+            val where = report.location?.let { " at $it" }.orEmpty()
+            log.log(Level.WARNING, "otherlode: the SBOM$where is unreadable: ${report.reason}")
+        }
+        return sbom
     }
 
     internal fun recordAgentJar(
@@ -627,6 +655,8 @@ object Agent {
                     dependency.classCount,
                     dependency.origin,
                     dependency.classNames,
+                    dependency.sbomMatch,
+                    dependency.sbomRef,
                 )
             }
             registry.markListingComplete()

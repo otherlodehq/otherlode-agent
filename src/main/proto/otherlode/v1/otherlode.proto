@@ -1049,7 +1049,8 @@ enum SbomMatch {
   SBOM_MATCHED = 1;
   // No component fits the dependency.
   SBOM_NOT_LISTED = 2;
-  // More than one component fits the dependency.
+  // The agent could not single out one component: more than one fits, or the jar's hash could not
+  // be read while the SBOM gives hashes.
   SBOM_AMBIGUOUS = 3;
 }
 

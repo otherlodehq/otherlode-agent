@@ -4,7 +4,9 @@ import dev.otherlode.agentLogger
 import dev.otherlode.export.DependencyDiscoverySource
 import dev.otherlode.registry.DependencyOrigin
 import dev.otherlode.registry.DependencyRegistry
+import dev.otherlode.sbom.JarDigest
 import java.io.FileNotFoundException
+import java.io.InputStream
 import java.lang.System.Logger.Level
 import java.nio.file.Files
 import java.nio.file.Path
@@ -17,6 +19,7 @@ internal class DependencyResolver(
     private val classifier: JarClassifier,
     private val readFlatJar: (Path) -> JarContents = ::readFlat,
     private val readNestedJar: (Path, String) -> JarContents = ::readNested,
+    private val sha1: (InputStream) -> String = JarDigest::sha1,
 ) {
     private val log by agentLogger(DependencyResolver::class.java.name)
     private val byDomain = WeakHashMap<ProtectionDomain, Int>()
@@ -56,7 +59,10 @@ internal class DependencyResolver(
         registry.idForOrigin(origin)?.let { return it }
         if (registry.isJudgedNotADependency(origin)) return null
         val contents = readFlatJar(path)
-        return discovered(classifier.classifyFlat(contents, path.fileName.toString(), path.toAbsolutePath().toString(), origin))
+        val fileName = path.fileName.toString()
+        return discovered(classifier.classifyFlat(contents, fileName, path.toAbsolutePath().toString(), origin), fileName) {
+            Files.newInputStream(path).use(sha1)
+        }
     }
 
     private fun resolveInJar(location: CodeSourceLocation.InJar): Int? {
@@ -68,12 +74,24 @@ internal class DependencyResolver(
         val fileName = location.entryName.substringAfterLast('/')
         return discovered(
             classifier.classifyNested(contents, fileName, location.entryName, "${location.outerJar}!/${location.entryName}", origin),
-        )
+            fileName,
+        ) {
+            JarFile(location.outerJar.toFile()).use { jar ->
+                val entry =
+                    jar.getJarEntry(location.entryName) ?: throw FileNotFoundException("${location.outerJar}!/${location.entryName}")
+                jar.getInputStream(entry).use(sha1)
+            }
+        }
     }
 
-    private fun discovered(listed: ListedDependency?): Int? {
-        if (listed == null) return null
-        registry.idForKey(DependencyRegistry.identityKey(listed.identities))?.let { return it }
+    private fun discovered(
+        found: ListedDependency?,
+        fileName: String,
+        jarSha1: () -> String?,
+    ): Int? {
+        if (found == null) return null
+        registry.idForKey(DependencyRegistry.identityKey(found.identities))?.let { return it }
+        val listed = found.matchedWith(registry.sbomIndex, fileName, jarSha1)
         return registry.register(
             listed.identities,
             listed.identitySource,
@@ -81,6 +99,8 @@ internal class DependencyResolver(
             DependencyDiscoverySource.LOAD,
             listed.classCount,
             listed.origin,
+            sbomMatch = listed.sbomMatch,
+            sbomRef = listed.sbomRef,
         )
     }
 

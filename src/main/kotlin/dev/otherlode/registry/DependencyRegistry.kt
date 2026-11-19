@@ -8,7 +8,10 @@ import dev.otherlode.export.DependencyIdentitySource
 import dev.otherlode.export.DependencyLocation
 import dev.otherlode.export.PayloadKind
 import dev.otherlode.export.ProtoPayloadCodec
+import dev.otherlode.export.SbomMatch
+import dev.otherlode.export.SbomReport
 import dev.otherlode.export.chunkedByWeight
+import dev.otherlode.sbom.SbomIndex
 import java.io.File
 import java.io.IOException
 import java.nio.file.InvalidPathException
@@ -82,6 +85,8 @@ class DependencyRegistry(
         val discoverySource: DependencyDiscoverySource,
         val classCount: Int?,
         val origin: DependencyOrigin?,
+        val sbomMatch: SbomMatch = SbomMatch.UNSPECIFIED,
+        val sbomRef: String? = null,
     ) {
         @Volatile
         internal var delivered: Boolean = false
@@ -98,8 +103,12 @@ class DependencyRegistry(
 
         internal var lastAppliedDeltaSequence: Long = 0
 
-        internal fun toLocation(): DependencyLocation =
-            DependencyLocation(dependencyId, identities, identitySource, location, discoverySource, classCount)
+        internal fun toLocation(): DependencyLocation {
+            val (match, ref) = wireSbomMatch()
+            return DependencyLocation(dependencyId, identities, identitySource, location, discoverySource, classCount, match, ref)
+        }
+
+        private fun wireSbomMatch(): Pair<SbomMatch, String?> = SbomMatch.UNSPECIFIED to null
     }
 
     /**
@@ -140,6 +149,18 @@ class DependencyRegistry(
 
     @Volatile
     private var startupListingDelivered = false
+
+    @Volatile
+    internal var sbomIndex: SbomIndex? = null
+        private set
+
+    /** The run's SBOM report, or null until the startup listing run has read the SBOM. */
+    val sbomReport: SbomReport?
+        get() = sbomIndex?.report
+
+    internal fun recordSbom(index: SbomIndex) {
+        sbomIndex = index
+    }
 
     /**
      * True once the startup listing has finished and every dependency it found is registered. Stays
@@ -211,10 +232,12 @@ class DependencyRegistry(
         classCount: Int? = null,
         origin: DependencyOrigin? = null,
         classNames: Collection<String> = emptyList(),
+        sbomMatch: SbomMatch = SbomMatch.UNSPECIFIED,
+        sbomRef: String? = null,
     ): Int {
         require(identities.isNotEmpty()) { "a dependency at $location needs at least one identity" }
         val shown = withAnyHomeAsTilde(location, homePrefixes)
-        val id = registerEntry(identities, identitySource, shown, discoverySource, classCount, origin)
+        val id = registerEntry(identities, identitySource, shown, discoverySource, classCount, origin, sbomMatch, sbomRef)
         classIndex?.let { index -> for (className in classNames) index.putIfAbsent(className, id) }
         return id
     }
@@ -226,6 +249,8 @@ class DependencyRegistry(
         discoverySource: DependencyDiscoverySource,
         classCount: Int?,
         origin: DependencyOrigin?,
+        sbomMatch: SbomMatch,
+        sbomRef: String?,
     ): Int =
         entriesByKey
             .computeIfAbsent(identityKey(identities)) {
@@ -238,6 +263,8 @@ class DependencyRegistry(
                         discoverySource,
                         classCount,
                         origin,
+                        sbomMatch,
+                        sbomRef,
                     )
                 entriesById[entry.dependencyId] = entry
                 if (origin != null) entriesByOrigin.putIfAbsent(origin.canonical(), entry)
@@ -453,7 +480,7 @@ internal fun withAnyHomeAsTilde(
     return location
 }
 
-private fun realPathOf(home: String?): String? {
+internal fun realPathOf(home: String?): String? {
     if (home.isNullOrBlank()) return null
     return try {
         Path.of(home).toRealPath().toString()

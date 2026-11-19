@@ -881,7 +881,7 @@ enum class SbomMatch {
     /** No SBOM component fits the dependency. */
     NOT_LISTED,
 
-    /** More than one SBOM component fits the dependency. */
+    /** No one SBOM component can be singled out: more than one fits, or the jar's hash could not be read while the SBOM gives hashes. */
     AMBIGUOUS,
 }
 
