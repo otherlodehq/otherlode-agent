@@ -36,9 +36,13 @@ Designed with Luke on 2026-11-18. The chunks land on master in this
 order, each through the review loop, then Luke cuts the next agent and
 collector releases with their change notes.
 
-1. **Agent: the proto only.** The SBOM report on `ProbeManifest` and
-   the match on `DependencyLocation`, with `buf breaking` green. The
-   agent sends neither yet, so no run gains a field the bindings lack.
+1. **Agent: the proto only.** Landed in `cff834b6`, published to the Buf
+   registry as `v1.36.12-20261119001744-b3f7a0040674.2`. The review made
+   a MATCHED dependency require a non-empty bom-ref, since proto3 drops
+   an empty string. CycloneDX's `bom-ref` is optional, so chunk 3 must
+   give a component without one a ref of its own or leave it unmatched.
+   The agent sends neither field yet, so no run gains a field the
+   bindings lack.
 2. **Collector and server: the bindings bump.** The collector's
    `data-sent.md` says to upgrade the collector before the agent.
 3. **Agent: the reader.** The bounded JSON reader, tested against
