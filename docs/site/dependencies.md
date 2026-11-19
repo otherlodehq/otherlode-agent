@@ -62,6 +62,64 @@ Some jars are on no startup list. An application server can open a WAR's `WEB-IN
 
 A jar discovered at load can never read as unloaded, because a class from it already loaded. A jar that is on no listing and never loads a class stays invisible.
 
+## Reading your application's SBOM
+
+The agent reads your application's software bill of materials (SBOM) once per run, with the startup listing. An SBOM names each library your build resolved and which library depends on which. The agent sends it, so Otherlode can show which dependency of yours brings a jar in. [The read API](/docs/server/api#get-servicesservicedependencies) shows what Otherlode makes of it.
+
+The SBOM never changes a dependency's identity. A jar keeps the identity above whether or not its run had an SBOM. The dependency carries the `bom-ref` of the component it matched, and the report holds that component's group, name and version.
+
+### Where the agent finds the SBOM
+
+The agent reads the first SBOM it finds, in this order, and does not fall back to a later place when an earlier one fails to read.
+
+1. The file that [`sbomPath`](configuration#sbompath) names.
+2. The jar entry that `Sbom-Location` names in the manifest of your Spring Boot jar, executable WAR or unpacked application, when its `Sbom-Format` is `CycloneDX`.
+3. `META-INF/sbom/application.cdx.json` in that jar or unpacked application.
+
+Spring Boot 3.3 and later writes the file at the third place, and names it in the manifest, when your build applies the CycloneDX plugin. Set `sbomPath` for an application that ships its SBOM outside its jar.
+
+The agent reads CycloneDX JSON only. It reads the document's `bomFormat` and the root component's `bom-ref`. From each component it reads the `bom-ref`, `group`, `name`, `version`, SHA-1 hash and the classifier in its package URL. It also reads each `dependsOn` edge, and drops every other field as it reads.
+
+### What the report says
+
+The report of a run has one of three states.
+
+| State | Meaning |
+|---|---|
+| Found | The agent found the SBOM and read it. The report holds its location, the root component, every component and every dependency edge. |
+| Not found | No SBOM exists at any place above. Every dependency of the run then carries no match. |
+| Unreadable | The agent found an SBOM and could not read it. The report carries the reason, and the agent logs `otherlode: the SBOM at <location> is unreadable: <reason>` as a `WARNING`. A file that `sbomPath` names and the agent cannot open reads unreadable, and the agent does not look at the other places. |
+
+A file reads unreadable when it:
+
+- is not valid JSON, is larger than 16 MiB or nests deeper than 64 levels
+- has a `bomFormat` other than `CycloneDX`, or a component with no `name`
+- gives two components the same `bom-ref`
+- would make a report of more than 50,000 elements, or more than 4 MiB encoded. An element is the root, each component, each entry of `dependencies` and each name under a `dependsOn`.
+- holds more than 300,000 of the values the agent reads
+- names an entry through `Sbom-Location` that the jar does not hold, or one outside the unpacked application
+
+A component with no `bom-ref` gets one from the agent, `otherlode:component:` and its position in the file.
+
+### How a jar matches a component
+
+When the report is found, the agent matches each dependency it lists, nested jars included, with the SBOM's components.
+
+1. **By SHA-1.** The agent hashes the jar. It matches the components whose SHA-1 equals the jar's. A hash is proof of the bytes, so it matches a snapshot whose file name carries a timestamp.
+2. **By file name.** When no component carries the jar's SHA-1, the agent compares the jar's file name with the components that carry no SHA-1. A component answers to `name-version.jar`, the same with `-classifier` from its package URL, and each of those with `group-` in front. A component with a classifier answers only to the names with its classifier. A jar with a `pom.properties` must also agree with the component on group and artifact.
+
+Each dependency then carries one of these matches.
+
+| Match | Meaning |
+|---|---|
+| `matched` | Exactly one component fits. The dependency carries that component's `bom-ref`. |
+| `not-listed` | No component fits. |
+| `ambiguous` | The agent cannot single out one component. More than one fits, or the agent could not read the jar's hash while the SBOM gives hashes. |
+
+A report that is not found or unreadable leaves every dependency with no match. The agent does not hash a jar then.
+
+`spring-boot-jarmode-tools` reads not listed. Spring Boot's build adds it to the jar after it writes the SBOM.
+
 ## Statuses
 
 The testkit derives one status per dependency from the instances it heard from. It checks the statuses in the order below, and the first condition that holds decides.
@@ -151,9 +209,9 @@ Every Kotlin class carries the runtime-visible `kotlin.Metadata` annotation, so 
 
 ## When a dependency is listed
 
-The agent sends a dependency's entry only after the receiver confirmed the sends of the first flush that counted its loaded classes, even when that count is zero and no count goes out for it. On the manifest, the agent holds back the mapping from a referenced class to that dependency under the same condition. An absent reference names no dependency, so nothing holds it back. A static baseline chunk carries the mappings of the names its classes reference, held back or not.
+The agent sends a dependency's entry only after the receiver confirmed the sends of the first flush that counted its loaded classes, even when that count is zero and no count goes out for it. It also sends no dependency entry until a manifest that carries the [SBOM report](#reading-your-applications-sbom) is confirmed. On the manifest, the agent holds back the mapping from a referenced class to that dependency under the same condition. An absent reference names no dependency, so nothing holds it back. A static baseline chunk carries the mappings of the names its classes reference, held back or not.
 
-The manifest of each instance also carries a flag that means "dependencies listed". The agent sets it once the startup listing has finished and the agent has delivered every startup dependency and every reference mapping it recorded before the listing ended. Before that point, an empty list of dependencies or absent references means "not listed yet", not "none".
+The manifest of each instance also carries a flag that means "dependencies listed". The agent sets it once the startup listing has finished and the agent has delivered the SBOM report, every startup dependency and every reference mapping it recorded before the listing ended. Before that point, an empty list of dependencies or absent references means "not listed yet", not "none".
 
 The entry usually arrives in the same flush as the first count, and at the earliest on the flush after the listing ends.
 

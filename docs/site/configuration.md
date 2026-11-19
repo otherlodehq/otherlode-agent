@@ -6,7 +6,7 @@ order: 20
 
 ## Options at a glance
 
-The agent has 19 options. You can set each one in the `-javaagent` argument string, as a JVM system property, or as an environment variable. The agent reads them once, at startup.
+The agent has 20 options. You can set each one in the `-javaagent` argument string, as a JVM system property, or as an environment variable. The agent reads them once, at startup.
 
 ```text
 -javaagent:/path/to/otherlode-agent-<version>.jar=serviceName=my-service,includePackages=com.acme.shop
@@ -37,6 +37,7 @@ The system property and environment variable names come from the option name. Th
 | `enabled` | `otherlode.enabled` | `OTHERLODE_ENABLED` |
 | `endpointsEnabled` | `otherlode.endpoints.enabled` | `OTHERLODE_ENDPOINTS_ENABLED` |
 | `disabledEndpointModules` | `otherlode.disabled.endpoint.modules` | `OTHERLODE_DISABLED_ENDPOINT_MODULES` |
+| `sbomPath` | `otherlode.sbom.path` | `OTHERLODE_SBOM_PATH` |
 | `otelBridgeEnabled` | `otherlode.otel.bridge.enabled` | `OTHERLODE_OTEL_BRIDGE_ENABLED` |
 | `testRun` | `otherlode.test.run` | `OTHERLODE_TEST_RUN` |
 
@@ -61,6 +62,7 @@ The system property and environment variable names come from the option name. Th
 | `enabled` | `true` | `true` or `false`, in any letter case | Warning, and the agent uses the default |
 | `endpointsEnabled` | `true` | `true` or `false`, in any letter case | Warning, and the agent uses the default |
 | `disabledEndpointModules` | None | Endpoint module names, separated by `;` | The agent skips a name that matches no module, with a warning |
+| `sbomPath` | None | The path of a CycloneDX JSON file, absolute or relative to the JVM's working directory | The agent reports the SBOM as unreadable with the reason, and logs a warning. It does not look at another place |
 | `otelBridgeEnabled` | `false` | `true` or `false`, in any letter case | Warning, and the agent uses the default |
 | `testRun` | `false` | `true` or `false`, in any letter case | Warning, and the agent uses the default |
 
@@ -188,6 +190,18 @@ disabledEndpointModules=jaxrs;ktor-2
 - **The agent reports `otel` only when the bridge would have run.** With `otelBridgeEnabled` off, naming `otel` changes nothing.
 
 The agent logs one INFO line listing the modules the option keeps off, which starts `otherlode: disabledEndpointModules keeps these endpoint modules off:`. The agent skips a name that matches no module and logs one WARNING that lists the known names.
+
+## sbomPath
+
+`sbomPath` names the CycloneDX JSON file that holds your application's SBOM, for an application that ships it outside its jar. The agent reads that file and looks nowhere else. Without the option, it looks in your application's jar. See [reading your application's SBOM](dependencies#reading-your-applications-sbom).
+
+```text
+sbomPath=/opt/shop/bom.cdx.json
+```
+
+- **The agent trims blanks around the path and keeps the rest as you give it.** A relative path starts at the JVM's working directory.
+- **A path with a comma has to come from the system property or the environment variable.** The agent splits the argument string at commas.
+- **A path the agent cannot read is not a configuration error.** The agent still starts. The run's SBOM report reads unreadable with the reason, and the agent logs `otherlode: the SBOM at <path> is unreadable: <reason>` as a `WARNING`. A path under your home folder shows with `~` in its place.
 
 ## exportUrl
 

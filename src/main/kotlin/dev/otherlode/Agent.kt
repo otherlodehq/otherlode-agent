@@ -589,7 +589,7 @@ object Agent {
         DependencyListingRun {
             val sbom =
                 recordSbom(registry) {
-                    SbomFinder(JarClassifier(config.includePackages, config.excludePackages), classPath).find()
+                    SbomFinder(JarClassifier(config.includePackages, config.excludePackages), classPath, config.sbomPath).find()
                 }
             val lister =
                 StartupClasspathLister(

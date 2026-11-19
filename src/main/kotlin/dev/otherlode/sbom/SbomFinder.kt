@@ -41,7 +41,22 @@ internal class SbomFinder(
 
     private fun shown(file: File): String = withAnyHomeAsTilde(file.path, homes)
 
-    private fun describe(e: Exception): String = e.message?.let { "${e.javaClass.simpleName}: $it" } ?: e.javaClass.simpleName
+    private fun describe(e: Exception): String =
+        e.message?.let { "${e.javaClass.simpleName}: ${homeHiddenIn(it)}" } ?: e.javaClass.simpleName
+
+    private fun homeHiddenIn(text: String): String {
+        val options = if (File.separatorChar == '\\') setOf(RegexOption.IGNORE_CASE) else emptySet()
+        return homes
+            .map { it.trimEnd('/', '\\') }
+            .filter { it.isNotEmpty() }
+            .sortedByDescending { it.length }
+            .fold(text) { shown, home ->
+                Regex(
+                    "(^|[\\s:=(\"'])" + Regex.escape(home) + "(?=[/\\\\]|[\\s)\"']|$)",
+                    options,
+                ).replace(shown) { it.groupValues[1] + "~" }
+            }
+    }
 
     private inner class Finding(
         private val offer: (SbomIndex) -> Unit,

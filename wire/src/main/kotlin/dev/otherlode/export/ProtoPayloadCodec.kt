@@ -206,6 +206,8 @@ object ProtoPayloadCodec {
 
     fun entryWeight(marker: FrameworkMarker): PayloadWeight = entry(ProtoProbeManifest.FRAMEWORK_MARKERS_FIELD_NUMBER, toProto(marker))
 
+    fun entryWeight(report: SbomReport): PayloadWeight = entry(ProtoProbeManifest.SBOM_FIELD_NUMBER, toProto(report))
+
     fun entryWeight(declared: DeclaredClass): PayloadWeight = entry(ProtoStaticBaseline.DECLARED_CLASSES_FIELD_NUMBER, toProto(declared))
 
     fun entryWeight(unreadable: UnreadableClass): PayloadWeight =

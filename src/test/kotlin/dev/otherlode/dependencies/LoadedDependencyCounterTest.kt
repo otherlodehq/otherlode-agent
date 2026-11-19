@@ -5,6 +5,7 @@ import dev.otherlode.export.DependencyDiscoverySource
 import dev.otherlode.export.DependencyIdentity
 import dev.otherlode.export.DependencyIdentitySource
 import dev.otherlode.registry.DependencyRegistry
+import dev.otherlode.registry.withDeliveredSbomReport
 import net.bytebuddy.ByteBuddy
 import org.junit.jupiter.api.io.TempDir
 import java.lang.invoke.MethodHandles
@@ -19,7 +20,7 @@ class LoadedDependencyCounterTest {
     @TempDir
     lateinit var dir: Path
 
-    private val registry = DependencyRegistry()
+    private val registry = DependencyRegistry().withDeliveredSbomReport()
     private val dependencyId =
         registry.register(
             listOf(DependencyIdentity("g", "a", "1")),

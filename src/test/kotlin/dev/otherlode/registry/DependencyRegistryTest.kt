@@ -3,6 +3,10 @@ package dev.otherlode.registry
 import dev.otherlode.export.DependencyDiscoverySource
 import dev.otherlode.export.DependencyIdentity
 import dev.otherlode.export.DependencyIdentitySource
+import dev.otherlode.export.SbomMatch
+import dev.otherlode.export.SbomReport
+import dev.otherlode.export.SbomState
+import dev.otherlode.sbom.SbomIndex
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
@@ -10,6 +14,8 @@ import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DependencyRegistryTest {
@@ -63,7 +69,7 @@ class DependencyRegistryTest {
 
     @Test
     fun `a dependency is delivered once, and the location carries every field`() {
-        val registry = DependencyRegistry()
+        val registry = DependencyRegistry().withDeliveredSbomReport()
         registry.add(DependencyIdentity("g", "a", "1"))
         registry.release()
 
@@ -82,7 +88,7 @@ class DependencyRegistryTest {
 
     @Test
     fun `a snapshot never advanced is computed again on the next call`() {
-        val registry = DependencyRegistry()
+        val registry = DependencyRegistry().withDeliveredSbomReport()
         registry.add(DependencyIdentity("g", "a", "1"))
         registry.release()
 
@@ -99,7 +105,7 @@ class DependencyRegistryTest {
 
     @Test
     fun `advancing one snapshot marks exactly its dependencies delivered`() {
-        val registry = DependencyRegistry()
+        val registry = DependencyRegistry().withDeliveredSbomReport()
         registry.add(DependencyIdentity("g", "a", "1"))
         registry.release()
         val first = registry.computeManifestEntries(10).single()
@@ -120,7 +126,7 @@ class DependencyRegistryTest {
 
     @Test
     fun `manifest entries are chunked at the cap, each dependency weighing one`() {
-        val registry = DependencyRegistry()
+        val registry = DependencyRegistry().withDeliveredSbomReport()
         repeat(5) { registry.add(DependencyIdentity("g", "a$it", "1")) }
         registry.release()
 
@@ -435,7 +441,7 @@ class DependencyRegistryTest {
 
     @Test
     fun `a counted entry is held until its generation's counts are delivered`() {
-        val registry = DependencyRegistry()
+        val registry = DependencyRegistry().withDeliveredSbomReport()
         val a = registry.add(DependencyIdentity("g", "a", "1"))
         registry.markCounted()
 
@@ -450,7 +456,7 @@ class DependencyRegistryTest {
 
     @Test
     fun `an entry registered after a counting sweep waits for a later generation`() {
-        val registry = DependencyRegistry()
+        val registry = DependencyRegistry().withDeliveredSbomReport()
         val a = registry.add(DependencyIdentity("g", "a", "1"))
         registry.markCounted()
         val first = registry.countGeneration
@@ -468,7 +474,7 @@ class DependencyRegistryTest {
 
     @Test
     fun `delivering an older generation never lowers the delivered generation`() {
-        val registry = DependencyRegistry()
+        val registry = DependencyRegistry().withDeliveredSbomReport()
         registry.markCounted()
         val older = registry.countGeneration
         val a = registry.add(DependencyIdentity("g", "a", "1"))
@@ -503,8 +509,82 @@ class DependencyRegistryTest {
     }
 
     @Test
-    fun `the startup listing is delivered only once complete and every startup entry went out`() {
+    fun `no dependency is offered, sendable or delivered until the SBOM report is advanced`() {
         val registry = DependencyRegistry()
+        val id = registry.add(DependencyIdentity("g", "a", "1"))
+        registry.markListingComplete()
+        registry.release()
+        assertTrue(registry.computeManifestEntries(10).isEmpty(), "no report has been recorded")
+        assertFalse(registry.isSendable(id))
+        assertFalse(registry.hasSendableUndelivered())
+
+        registry.recordSbom(SbomIndex.notFound())
+        assertTrue(registry.computeManifestEntries(10).isEmpty(), "the report is recorded but not delivered")
+        assertFalse(registry.isSendable(id))
+
+        registry.advanceSbomReport(checkNotNull(registry.sbomReport))
+
+        val chunk = registry.computeManifestEntries(10).single()
+        assertEquals(1, chunk.dependencies.size)
+        assertTrue(registry.isSendable(id))
+    }
+
+    @Test
+    fun `the report is offered until advanced, and advancing another report changes nothing`() {
+        val registry = DependencyRegistry()
+        assertNull(registry.computeSbomReport())
+        registry.recordSbom(SbomIndex.notFound())
+        val first = checkNotNull(registry.sbomReport)
+
+        assertSame(first, registry.computeSbomReport())
+        assertSame(first, registry.computeSbomReport(), "computing marks nothing delivered")
+
+        registry.advanceSbomReport(SbomReport(SbomState.NOT_FOUND))
+        assertSame(first, registry.computeSbomReport(), "a report that is not the run's advances nothing")
+
+        registry.advanceSbomReport(first)
+        assertNull(registry.computeSbomReport())
+    }
+
+    @Test
+    fun `a listing with no dependencies is not delivered before its report`() {
+        val registry = DependencyRegistry()
+        registry.recordSbom(SbomIndex.notFound())
+        registry.markListingComplete()
+        assertFalse(registry.isStartupListingDelivered)
+
+        registry.advanceSbomReport(checkNotNull(registry.sbomReport))
+
+        assertTrue(registry.isStartupListingDelivered)
+    }
+
+    @Test
+    fun `a dependency's location carries the match and ref it was registered with`() {
+        val registry = DependencyRegistry().withDeliveredSbomReport()
+        registry.register(
+            listOf(DependencyIdentity("g", "a", "1")),
+            DependencyIdentitySource.FILENAME,
+            "/libs/a.jar",
+            DependencyDiscoverySource.STARTUP_CLASSPATH,
+            sbomMatch = SbomMatch.MATCHED,
+            sbomRef = "pkg:a",
+        )
+        registry.register(
+            listOf(DependencyIdentity("g", "b", "1")),
+            DependencyIdentitySource.FILENAME,
+            "/libs/b.jar",
+            DependencyDiscoverySource.STARTUP_CLASSPATH,
+            sbomMatch = SbomMatch.AMBIGUOUS,
+        )
+
+        val locations = registry.entries().map { it.toLocation() }
+
+        assertEquals(listOf(SbomMatch.MATCHED to "pkg:a", SbomMatch.AMBIGUOUS to null), locations.map { it.sbomMatch to it.sbomRef })
+    }
+
+    @Test
+    fun `the startup listing is delivered only once complete and every startup entry went out`() {
+        val registry = DependencyRegistry().withDeliveredSbomReport()
         registry.add(DependencyIdentity("g", "a", "1"))
         registry.add(DependencyIdentity("g", "b", "1"))
         assertFalse(registry.isStartupListingDelivered, "the listing has not completed")
@@ -524,7 +604,7 @@ class DependencyRegistryTest {
 
     @Test
     fun `an undelivered entry discovered by load does not hold the startup listing back`() {
-        val registry = DependencyRegistry()
+        val registry = DependencyRegistry().withDeliveredSbomReport()
         registry.add(DependencyIdentity("g", "a", "1"))
         registry.markListingComplete()
         registry.release()
@@ -536,7 +616,7 @@ class DependencyRegistryTest {
 
     @Test
     fun `a complete listing with no dependencies is delivered at once`() {
-        val registry = DependencyRegistry()
+        val registry = DependencyRegistry().withDeliveredSbomReport()
 
         registry.markListingComplete()
 
@@ -555,7 +635,7 @@ class DependencyRegistryTest {
 
     @Test
     fun `hasSendableUndelivered is true only while a sendable entry has not gone out`() {
-        val registry = DependencyRegistry()
+        val registry = DependencyRegistry().withDeliveredSbomReport()
         registry.add(DependencyIdentity("g", "a", "1"))
         assertFalse(registry.hasSendableUndelivered(), "an uncounted entry is not sendable")
 

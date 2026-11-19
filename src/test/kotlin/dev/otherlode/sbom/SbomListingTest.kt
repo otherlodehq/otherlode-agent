@@ -119,7 +119,7 @@ class SbomListingTest {
     }
 
     @Test
-    fun `the dependencies a manifest carries still encode as unspecified with no ref`() {
+    fun `the dependencies a manifest carries encode with their real match and ref`() {
         val registry = DependencyRegistry()
         Agent.dependencyListingRun(config, registry, fatJar(withSbom = true).toString()).runOnce()
         val locations = registry.entries().filter { it.location.startsWith("BOOT-INF") }.map { it.toLocation() }
@@ -128,9 +128,46 @@ class SbomListingTest {
         val manifest = ProbeManifest(ResourceAttributes("s", null, "i", null, "r"), emptyList(), dependencies = locations)
         val decoded = ProtoPayloadCodec.decodeProbeManifest(ProtoPayloadCodec.encode(manifest))
 
-        assertEquals(3, decoded.dependencies.size)
-        assertTrue(decoded.dependencies.all { it.sbomMatch == SbomMatch.UNSPECIFIED && it.sbomRef == null })
+        assertEquals(
+            mapOf(
+                "with-pom-1.0.jar" to (SbomMatch.MATCHED to "pkg:with-pom"),
+                "unlisted-1.0.jar" to (SbomMatch.NOT_LISTED to null),
+                "built-2.0-20261118.235019-2.jar" to (SbomMatch.MATCHED to "pkg:gradle"),
+            ),
+            decoded.dependencies.associate { it.location.substringAfterLast('/') to (it.sbomMatch to it.sbomRef) },
+        )
         assertNull(decoded.sbom)
+    }
+
+    @Test
+    fun `a config whose sbomPath names a file gives that file's report`() {
+        val outside = dir.resolve("outside.cdx.json")
+        java.nio.file.Files
+            .write(outside, sbom())
+        val named = AgentConfig.parse("sbomPath=$outside", env = { null }, systemProperties = { null }, detectServiceName = { null })
+        val registry = DependencyRegistry()
+
+        Agent.dependencyListingRun(named, registry, fatJar(withSbom = false).toString()).runOnce()
+
+        val report = assertNotNull(registry.sbomReport)
+        assertEquals(SbomState.FOUND, report.state)
+        assertEquals(2, report.components.size)
+        assertEquals(SbomMatch.MATCHED to "pkg:with-pom", matches(registry)["with-pom-1.0.jar"])
+    }
+
+    @Test
+    fun `a config whose sbomPath names an unreadable file reports it unreadable and warns, with no fallback`() {
+        val missing = dir.resolve("missing.cdx.json")
+        val named = AgentConfig.parse("sbomPath=$missing", env = { null }, systemProperties = { null }, detectServiceName = { null })
+        val registry = DependencyRegistry()
+
+        val noisy = warnings { Agent.dependencyListingRun(named, registry, fatJar(withSbom = true).toString()).runOnce() }
+
+        val report = assertNotNull(registry.sbomReport)
+        assertEquals(SbomState.UNREADABLE, report.state)
+        assertTrue(report.reason.orEmpty().isNotEmpty())
+        assertTrue(noisy.any { "SBOM" in it && "unreadable" in it }, noisy.toString())
+        assertTrue(matches(registry).values.all { it == (SbomMatch.UNSPECIFIED to null) })
     }
 
     @Test

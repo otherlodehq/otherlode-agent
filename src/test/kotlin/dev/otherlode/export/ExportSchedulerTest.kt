@@ -23,6 +23,8 @@ import dev.otherlode.registry.FrameworkMarkerDefinition
 import dev.otherlode.registry.FrameworkMarkerRegistry
 import dev.otherlode.registry.ProbeMeta
 import dev.otherlode.registry.ProbeRegistry
+import dev.otherlode.registry.withDeliveredSbomReport
+import dev.otherlode.sbom.SbomIndex
 import net.bytebuddy.agent.ByteBuddyAgent
 import org.junit.jupiter.api.io.TempDir
 import java.lang.instrument.Instrumentation
@@ -2198,7 +2200,7 @@ class ExportSchedulerTest {
     }
 
     private fun dependencyRegistryWith(vararg artifacts: String): DependencyRegistry =
-        DependencyRegistry().apply {
+        DependencyRegistry().withDeliveredSbomReport().apply {
             registerStartup(*artifacts)
             markCounted()
             markCountsDelivered(countGeneration)
@@ -3349,7 +3351,7 @@ class ExportSchedulerTest {
         maxDeltasPerBatch: Int = ExportScheduler.DEFAULT_MAX_DELTAS_PER_BATCH,
         val probeRegistry: ProbeRegistry = ProbeRegistry(),
     ) {
-        val dependencyRegistry = DependencyRegistry().apply { registerStartup(*artifacts) }
+        val dependencyRegistry = DependencyRegistry().withDeliveredSbomReport().apply { registerStartup(*artifacts) }
         val externalClassRegistry =
             ExternalClassRegistry(dependencyRegistry::isListingComplete, { mappedTo }, dependencyRegistry::isSendable)
         val exporter = RecordingExporter()
@@ -3648,6 +3650,7 @@ class ExportSchedulerTest {
                 listOf(TestJars.pom("org.listed", "listed", "1.0"), TestJars.loadableClassEntry("org.listed.One")),
             )
         val dependencyRegistry = DependencyRegistry()
+        dependencyRegistry.recordSbom(SbomIndex.notFound())
         Agent.runDependencyListing(StartupClasspathLister(includes, emptyList(), jar.toString())::list, dependencyRegistry)
         val listedId = assertNotNull(dependencyRegistry.idForKey(listOf("org.listed:listed")))
         val loaded = Class.forName("org.listed.One", true, URLClassLoader(arrayOf(jar.toUri().toURL()), null))
@@ -3800,7 +3803,11 @@ class ExportSchedulerTest {
                         LoadedDependencyCounter(dependencyRegistry, includes, emptyList()),
                     ),
                 dependencyRegistry = dependencyRegistry,
-                dependencyListing = DependencyListingRun { Agent.runDependencyListing(lister::list, dependencyRegistry) },
+                dependencyListing =
+                    DependencyListingRun {
+                        dependencyRegistry.recordSbom(SbomIndex.notFound())
+                        Agent.runDependencyListing(lister::list, dependencyRegistry)
+                    },
             )
 
         scheduler.flush()

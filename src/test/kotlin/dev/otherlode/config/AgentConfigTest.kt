@@ -868,6 +868,41 @@ class AgentConfigTest {
     }
 
     @Test
+    fun `sbomPath is unset by default and when blank`() {
+        assertNull(parseQuietly("serviceName=checkout").sbomPath)
+        assertNull(parseQuietly("sbomPath=  ").sbomPath)
+        val blankProperty = mapOf("otherlode.sbom.path" to " ")
+        assertNull(AgentConfig.parse(null, env = { null }, systemProperties = blankProperty::get, detectServiceName = { null }).sbomPath)
+    }
+
+    @Test
+    fun `sbomPath resolves from agent args, then the system property, then the environment variable`() {
+        val property = mapOf("otherlode.sbom.path" to "/from/property.json")
+        val env = mapOf("OTHERLODE_SBOM_PATH" to "/from/env.json")
+
+        val all =
+            AgentConfig.parse(
+                "sbomPath=/from/args.json",
+                env = env::get,
+                systemProperties = property::get,
+                detectServiceName = { null },
+            )
+        val propertyAndEnv = AgentConfig.parse(null, env = env::get, systemProperties = property::get, detectServiceName = { null })
+        val envOnly = AgentConfig.parse(null, env = env::get, systemProperties = { null }, detectServiceName = { null })
+
+        assertEquals("/from/args.json", all.sbomPath)
+        assertEquals("/from/property.json", propertyAndEnv.sbomPath)
+        assertEquals("/from/env.json", envOnly.sbomPath)
+    }
+
+    @Test
+    fun `sbomPath is a known option, so naming it warns of nothing`() {
+        val warnings = warningsFrom { parseQuietly("sbomPath=/app/bom.json") }
+
+        assertEquals(emptyList(), warnings)
+    }
+
+    @Test
     fun `disabledEndpointModules is empty by default`() {
         assertEquals(emptyList(), parseQuietly("serviceName=checkout").disabledEndpointModules)
     }

@@ -47,8 +47,8 @@ sealed interface DependencyOrigin {
  * The identity key ([identityKey]) is the sorted list of a dependency's `group:artifact` pairs,
  * never its version. Ids are per instance, assigned from 0 in registration order.
  *
- * It holds a record back from the manifest until a sweep has counted it and that sweep's counts
- * have been delivered ([isSendable]).
+ * It holds a record back from the manifest until the run's SBOM report has gone out on a confirmed
+ * manifest, a sweep has counted the record, and that sweep's counts have been delivered ([isSendable]).
  *
  * Constructed with `indexClassNames`, the registry also keeps a class index from class name to
  * dependency id, the first registration of a name winning. [releaseClassIndex] drops it.
@@ -103,12 +103,8 @@ class DependencyRegistry(
 
         internal var lastAppliedDeltaSequence: Long = 0
 
-        internal fun toLocation(): DependencyLocation {
-            val (match, ref) = wireSbomMatch()
-            return DependencyLocation(dependencyId, identities, identitySource, location, discoverySource, classCount, match, ref)
-        }
-
-        private fun wireSbomMatch(): Pair<SbomMatch, String?> = SbomMatch.UNSPECIFIED to null
+        internal fun toLocation(): DependencyLocation =
+            DependencyLocation(dependencyId, identities, identitySource, location, discoverySource, classCount, sbomMatch, sbomRef)
     }
 
     /**
@@ -158,8 +154,28 @@ class DependencyRegistry(
     val sbomReport: SbomReport?
         get() = sbomIndex?.report
 
+    @Volatile
+    private var sbomReportDelivered = false
+
+    @Synchronized
     internal fun recordSbom(index: SbomIndex) {
+        sbomReportDelivered = false
         sbomIndex = index
+    }
+
+    /**
+     * The run's SBOM report while no confirmed manifest has carried it, else null. This marks
+     * nothing delivered; see [advanceSbomReport].
+     */
+    fun computeSbomReport(): SbomReport? = if (sbomReportDelivered) null else sbomReport
+
+    /**
+     * Marks [report] as delivered. Call this only once the send carrying it is confirmed. Does
+     * nothing for a report that is no longer the run's.
+     */
+    @Synchronized
+    fun advanceSbomReport(report: SbomReport) {
+        if (report === sbomReport) sbomReportDelivered = true
     }
 
     /**
@@ -380,12 +396,14 @@ class DependencyRegistry(
     }
 
     /**
-     * Whether dependency [dependencyId] may go out on a manifest: a sweep counted it, and the
-     * counts of that sweep have been delivered. False for an unknown id.
+     * Whether dependency [dependencyId] may go out on a manifest: the run's SBOM report has gone out
+     * on a confirmed manifest, a sweep counted it, and the counts of that sweep have been delivered.
+     * False for an unknown id.
      */
     fun isSendable(dependencyId: Int): Boolean = entriesById[dependencyId]?.let(::isSendable) ?: false
 
     private fun isSendable(entry: DependencyEntry): Boolean {
+        if (!sbomReportDelivered) return false
         val generation = entry.countedInGeneration
         return generation in 1..deliveredGenerations.get()
     }
@@ -396,14 +414,15 @@ class DependencyRegistry(
     fun hasSendableUndelivered(): Boolean = entriesByKey.values.any { !it.delivered && isSendable(it) }
 
     /**
-     * True once the startup listing is complete and every record it registered has gone out on a
-     * confirmed manifest. A record discovered by load never holds it back. Stays false after a
-     * failed listing. Once true, it stays true.
+     * True once the startup listing is complete, the run's SBOM report and every record the listing
+     * registered have gone out on a confirmed manifest. A listing with no records waits for the
+     * report too. A record discovered by load never holds it back. Stays false after a failed
+     * listing. Once true, it stays true.
      */
     val isStartupListingDelivered: Boolean
         get() {
             if (startupListingDelivered) return true
-            if (!listingComplete) return false
+            if (!listingComplete || !sbomReportDelivered) return false
             val delivered =
                 entriesByKey.values.all { it.discoverySource != DependencyDiscoverySource.STARTUP_CLASSPATH || it.delivered }
             if (delivered) startupListingDelivered = true
@@ -416,7 +435,8 @@ class DependencyRegistry(
     /**
      * Returns chunks of at most [maxPerChunk] dependencies, covering every dependency not yet
      * delivered whose counts have been delivered ([isSendable]), in id order. Empty when there is
-     * nothing to send. This marks nothing delivered; see [advanceManifest].
+     * nothing to send, and while the SBOM report has not been delivered ([advanceSbomReport]). This
+     * marks nothing delivered; see [advanceManifest].
      */
     fun computeManifestEntries(maxPerChunk: Int): List<ManifestSnapshot> =
         chunkedByWeight(

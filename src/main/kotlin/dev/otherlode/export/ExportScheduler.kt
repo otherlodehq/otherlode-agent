@@ -279,6 +279,7 @@ class ExportScheduler(
             if (early && remainingMillis(deadlineNanos) <= 0L) return
             val generation = dependencyRegistry.countGeneration
             val deliveredBefore = dependencyRegistry.deliveredGeneration
+            val reportWaiting = dependencyRegistry.computeSbomReport() != null
             val sends =
                 FlushSends(
                     pendingAtStart = delivery.isPending(),
@@ -301,8 +302,9 @@ class ExportScheduler(
                     sends.unconfirmed()
                 }
             var allConfirmed = manifestConfirmed && deltaConfirmed
+            val reportDelivered = reportWaiting && dependencyRegistry.computeSbomReport() == null
             val released =
-                dependencyRegistry.deliveredGeneration > deliveredBefore && dependencyRegistry.hasSendableUndelivered()
+                (dependencyRegistry.deliveredGeneration > deliveredBefore || reportDelivered) && dependencyRegistry.hasSendableUndelivered()
 
             fun roomForMore(): Boolean =
                 when {
@@ -952,7 +954,8 @@ class ExportScheduler(
             val classChunks =
                 registry.computeManifestDeltas(resource, maxManifestEntriesPerChunk)
             val riders =
-                endpointRegistry.computeManifestEntries(maxManifestEntriesPerChunk).map(::endpointManifestRider) +
+                listOfNotNull(dependencyRegistry.computeSbomReport()).map(::sbomReportRider) +
+                    endpointRegistry.computeManifestEntries(maxManifestEntriesPerChunk).map(::endpointManifestRider) +
                     dependencyRegistry.computeManifestEntries(maxManifestEntriesPerChunk).map(::dependencyManifestRider) +
                     externalClassRegistry.computeManifestEntries(maxManifestEntriesPerChunk).map(::externalClassManifestRider) +
                     listOfNotNull(frameworkMarkers.computeManifestEntries()).map(::frameworkMarkerRider)
@@ -1007,6 +1010,16 @@ class ExportScheduler(
             attach = { it.copy(dependencies = it.dependencies + chunk.dependencies) },
             advance = { dependencyRegistry.advanceManifest(chunk) },
         )
+
+    private fun sbomReportRider(report: SbomReport): Rider<ProbeManifest> {
+        val weight = ProtoPayloadCodec.entryWeight(report)
+        return Rider(
+            size = weight.elements.toInt(),
+            weight = weight,
+            attach = { it.copy(sbom = report) },
+            advance = { dependencyRegistry.advanceSbomReport(report) },
+        )
+    }
 
     private fun externalClassManifestRider(chunk: ExternalClassRegistry.ManifestSnapshot): Rider<ProbeManifest> =
         Rider(
@@ -1118,7 +1131,8 @@ class ExportScheduler(
                 manifest.unreportedClasses.size + manifest.failedClasses.size + manifest.classesFailedToInitialize.size +
                 manifest.dependencies.size +
                 manifest.externalClasses.size +
-                manifest.frameworkMarkers.size
+                manifest.frameworkMarkers.size +
+                (manifest.sbom?.let { ProtoPayloadCodec.entryWeight(it).elements.toInt() } ?: 0)
         val riders = mutableListOf<Rider<ProbeManifest>>()
     }
 

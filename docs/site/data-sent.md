@@ -163,7 +163,8 @@ The manifest says what each id in a delta batch names. It carries the resource a
 | `endpoints` | Per endpoint: `endpoint_id`, verb, route template, the framework's own spelling of the template, framework name, how it was discovered, whether the template is a path, a regex or a servlet pattern, and the handler class, method and descriptor when known |
 | `disabled_endpoint_modules` | Module name, the reason, the time, and a kind naming why: a linkage error, an advice failure, a transform failure, a route walk failure, a hook that matched no method, a module your configuration kept off, or routes the module has no point to count at. The kind is unset for a module that dropped endpoint records before the agent finished installing. The reason is the error's text for a linkage error and the exception's class name for any other exception. Otherwise it is a sentence from the agent, such as the setting that kept the module off |
 | `framework_markers` | Per marker: its id, the class set that matched as fully qualified names, and the time of the sweep that saw it. The agent delivers each once per run. See [frameworks with no module](endpoints#frameworks-with-no-module) |
-| `dependencies` | Per dependency: `dependency_id`, identities (`group_id`, `artifact_id`, `version`), how the identity was read, the location, how it was discovered, and class count |
+| `dependencies` | Per dependency: `dependency_id`, identities (`group_id`, `artifact_id`, `version`), how the identity was read, the location, how it was discovered, class count, and its match with the SBOM and the `bom-ref` of the component it matched |
+| `sbom` | The application's SBOM report, once per run. See [the SBOM report](#the-sbom-report) |
 | `external_classes` | Name of a class outside scope that your code refers to, the `dependency_id` that provides it, and whether nothing provides it |
 | `references_recorded`, `dependencies_listed` | Flags that say when references and the startup dependency listing are complete |
 | `class_listing_blind` | `true` once a class under `includePackages` loaded from a jar or folder the run's class listing did not read, or with no code source and a name the listing lacks. The agent sets it on every manifest after that, and it never goes back to `false`. See [the class listing](classes#the-class-listing) |
@@ -184,6 +185,20 @@ The condition fingerprint includes the string constants in the condition, so the
 Class, method and parameter names, source file names and line numbers come from your class files. A class compiled without debug information sends no lines. It sends parameter names only when its class file keeps them in a `MethodParameters` attribute, as `javac -parameters` writes.
 
 A dependency's `location` is the jar's path or its entry inside a fat jar, such as `~/.m2/repository/org/x/x-1.0.jar` or `BOOT-INF/lib/x-1.0.jar`. The agent writes a path that starts with the JVM's `user.home` folder with `~` in its place, so the payload does not name the account that ran the agent. Only a whole leading folder matches: `/home/al` does not rewrite `/home/alice/x.jar`. When a symbolic link leads to the home folder, the agent also writes `~` in place of the folder's real path, with every link followed, at the start of a path under it. It sends a path under another user's home folder as it is.
+
+#### The SBOM report
+
+The `sbom` field is the SBOM that [the agent read](dependencies#reading-your-applications-sbom), as a report. It holds:
+
+- the state: found, not found, or unreadable. An unreadable report carries the reason, as the agent logged it.
+- where the agent found it: a file path, or an entry name inside your jar. The agent writes a leading home folder as `~`, as it does for a dependency's location.
+- the `bom-ref` of the root component
+- each component's `bom-ref`, group, name and version
+- each entry of the SBOM's `dependencies` section, a `bom-ref` and the `bom-ref`s it depends on
+
+The agent sends no hash, package URL or other field of the SBOM, and a report that is not found or unreadable holds no components. A dependency's `sbom_match` is `matched`, `not-listed` or `ambiguous`, and `sbom_ref` is the `bom-ref` of the component of a matched dependency. Both are unset when the run's report is not found or unreadable.
+
+Once the startup listing has run, the agent sends the report whole on the first manifest of a flush that has room for it, even when the listing found no dependency or failed. No dependency goes out until a manifest that carries the report is confirmed, and an unconfirmed report goes out again. A report counts its elements against the manifest's entry cap, and one with more than the cap goes out on a manifest of its own.
 
 #### Endpoint routes
 

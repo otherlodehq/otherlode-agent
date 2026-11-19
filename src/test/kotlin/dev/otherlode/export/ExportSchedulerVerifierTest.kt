@@ -8,6 +8,7 @@ import dev.otherlode.registry.EndpointRegistry
 import dev.otherlode.registry.ExternalClassRegistry
 import dev.otherlode.registry.ProbeMeta
 import dev.otherlode.registry.ProbeRegistry
+import dev.otherlode.registry.withDeliveredSbomReport
 import java.time.Duration
 import java.util.Collections
 import kotlin.test.Test
@@ -57,7 +58,7 @@ class ExportSchedulerVerifierTest {
         )
     }
 
-    private fun listedDependencies() = DependencyRegistry().apply { markListingComplete() }
+    private fun listedDependencies() = DependencyRegistry().withDeliveredSbomReport().apply { markListingComplete() }
 
     private fun scheduler(
         registry: ProbeRegistry,

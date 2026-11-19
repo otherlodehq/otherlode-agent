@@ -199,4 +199,42 @@ class SbomFinderTest {
 
         assertEquals("~/exploded/META-INF/sbom/application.cdx.json", index.report.location)
     }
+
+    @Test
+    fun `an unreadable sbomPath's reason shows the home folder as tilde`() {
+        val index = find("", sbomPath = dir.resolve("missing.json").toString(), home = dir.toString())
+
+        assertTrue(
+            index.report.reason
+                .orEmpty()
+                .contains("~/missing.json"),
+            index.report.reason,
+        )
+        assertTrue(
+            !index.report.reason
+                .orEmpty()
+                .contains(dir.toString()),
+            index.report.reason,
+        )
+    }
+
+    @Test
+    fun `a reason hides the home folder only where a path starts with it`() {
+        val home = dir.resolve("u").toString()
+        val index = find("", sbomPath = "$home/missing.json", home = home)
+        val other = find("", sbomPath = "${dir.resolve("u2")}/missing.json", home = home)
+
+        assertTrue(
+            index.report.reason
+                .orEmpty()
+                .contains("~/missing.json"),
+            index.report.reason,
+        )
+        assertTrue(
+            other.report.reason
+                .orEmpty()
+                .contains("u2/missing.json"),
+            other.report.reason,
+        )
+    }
 }

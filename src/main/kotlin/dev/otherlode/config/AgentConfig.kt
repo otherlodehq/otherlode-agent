@@ -85,6 +85,11 @@ data class AgentConfig(
      */
     val disabledEndpointModules: List<String>,
     /**
+     * The CycloneDX JSON file that `sbomPath` names, with surrounding blanks trimmed. Null unless it is set. [parse]
+     * does not check that the file exists or reads.
+     */
+    val sbomPath: String? = null,
+    /**
      * Why the agent refuses this configuration, one message for each problem, or empty when it
      * accepts it. No message quotes the token, or any of the URL but an underscore host.
      */
@@ -130,6 +135,7 @@ data class AgentConfig(
                 "testRun",
                 "callbackAnnotations",
                 "disabledEndpointModules",
+                "sbomPath",
             )
 
         /**
@@ -215,6 +221,7 @@ data class AgentConfig(
                 testRun = testRun,
                 callbackAnnotations = parseCallbackAnnotations(resolve("callbackAnnotations")),
                 disabledEndpointModules = parseNameList(resolve("disabledEndpointModules")),
+                sbomPath = resolve("sbomPath"),
                 refusals = refusals,
             )
         }

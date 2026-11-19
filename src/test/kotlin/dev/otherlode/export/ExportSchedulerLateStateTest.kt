@@ -7,6 +7,7 @@ import dev.otherlode.registry.EndpointRegistry
 import dev.otherlode.registry.ExternalClassRegistry
 import dev.otherlode.registry.ProbeMeta
 import dev.otherlode.registry.ProbeRegistry
+import dev.otherlode.registry.withDeliveredSbomReport
 import java.time.Duration
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -139,7 +140,7 @@ class ExportSchedulerLateStateTest {
         ExternalClassRegistry(dependencies::isListingComplete, { 0 }, dependencies::isSendable)
 
     private fun dependencyAwaitingDelivery(): DependencyRegistry =
-        DependencyRegistry().apply {
+        DependencyRegistry().withDeliveredSbomReport().apply {
             register(
                 listOf(DependencyIdentity("g", "a", "1")),
                 DependencyIdentitySource.POM_PROPERTIES,
@@ -264,7 +265,7 @@ class ExportSchedulerLateStateTest {
 
     @Test
     fun `a refused dependenciesListed manifest marks nothing pending and is sent again`() {
-        val dependencies = DependencyRegistry().apply { markListingComplete() }
+        val dependencies = DependencyRegistry().withDeliveredSbomReport().apply { markListingComplete() }
         val exporter = Probe()
         exporter.manifestOutcome = { refusal() }
         val scheduler =
@@ -285,7 +286,7 @@ class ExportSchedulerLateStateTest {
 
     @Test
     fun `a dependenciesListed manifest that gets no response marks nothing pending and sends no late heartbeat`() {
-        val dependencies = DependencyRegistry().apply { markListingComplete() }
+        val dependencies = DependencyRegistry().withDeliveredSbomReport().apply { markListingComplete() }
         val exporter = Probe()
         exporter.manifestOutcome = { transportFailure() }
         val scheduler =
@@ -401,7 +402,7 @@ class ExportSchedulerLateStateTest {
 
     @Test
     fun `the shutdown flush sends the dependenciesListed manifest before its closing batch`() {
-        val dependencies = DependencyRegistry().apply { markListingComplete() }
+        val dependencies = DependencyRegistry().withDeliveredSbomReport().apply { markListingComplete() }
         val exporter = Probe()
         val scheduler = ExportScheduler(config, resource, ProbeRegistry(), EndpointRegistry(), exporter, dependencyRegistry = dependencies, externalClassRegistry = external(dependencies))
 
@@ -433,7 +434,7 @@ class ExportSchedulerLateStateTest {
 
     @Test
     fun `a dependenciesListed manifest that outlasts the shutdown budget is bounded and marks nothing pending`() {
-        val dependencies = DependencyRegistry().apply { markListingComplete() }
+        val dependencies = DependencyRegistry().withDeliveredSbomReport().apply { markListingComplete() }
         val exporter = Probe()
         val release = CountDownLatch(1)
         exporter.beforeManifest = { release.await(10, TimeUnit.SECONDS) }
