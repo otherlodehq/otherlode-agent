@@ -40,8 +40,11 @@ import dev.otherlode.proto.ProbeLocation as ProtoProbeLocation
 import dev.otherlode.proto.ProbeManifest as ProtoProbeManifest
 import dev.otherlode.proto.ResourceAttributes as ProtoResourceAttributes
 import dev.otherlode.proto.RoutineKind as ProtoRoutineKind
+import dev.otherlode.proto.SbomComponent as ProtoSbomComponent
 import dev.otherlode.proto.SbomMatch as ProtoSbomMatch
+import dev.otherlode.proto.SbomReport as ProtoSbomReport
 import dev.otherlode.proto.SbomScope as ProtoSbomScope
+import dev.otherlode.proto.SbomState as ProtoSbomState
 import dev.otherlode.proto.StaticBaseline as ProtoStaticBaseline
 import dev.otherlode.proto.UnreadShape as ProtoUnreadShape
 
@@ -3661,6 +3664,28 @@ class ProtoPayloadCodecTest {
             wire.sbom.componentsList.map { it.scope },
         )
         assertEquals(manifest, ProtoPayloadCodec.decodeProbeManifest(ProtoPayloadCodec.encode(manifest)))
+    }
+
+    @Test
+    fun `an unrecognized SBOM component scope on the wire is rejected`() {
+        val wire =
+            ProtoProbeManifest
+                .newBuilder()
+                .setResource(ProtoResourceAttributes.newBuilder().setServiceName("checkout").setRunId("run-1"))
+                .setSbom(
+                    ProtoSbomReport
+                        .newBuilder()
+                        .setState(ProtoSbomState.SBOM_FOUND)
+                        .addComponents(
+                            ProtoSbomComponent
+                                .newBuilder()
+                                .setRef("c")
+                                .setName("c")
+                                .setScopeValue(99),
+                        ),
+                ).build()
+
+        assertFailsWith<IllegalArgumentException> { ProtoPayloadCodec.decodeProbeManifest(wire.toByteArray()) }
     }
 
     @Test
