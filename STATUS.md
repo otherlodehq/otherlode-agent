@@ -61,8 +61,10 @@ collector releases with their change notes.
 4. **Server.** See its STATUS.
 5. **Each component's scope** (ADR 0094 amended on 2026-11-19), so the
    server keeps paths off components the build marks optional or
-   excluded, such as `spring-boot-devtools`. In order: the proto field,
-   both bindings, then the reader sends it.
+   excluded, such as `spring-boot-devtools`. Landed: the proto field
+   (`e16450eb`, published to the Buf registry), both bindings (collector
+   `45a8885`, server `06016dd`) and the reader (`1b7cf669`). The review
+   capped the value a reason quotes at 64 characters.
 
 Deferred, each its own decision: an SBOM uploaded from CI for an
 application that cannot ship the file, and SPDX or CycloneDX XML.
