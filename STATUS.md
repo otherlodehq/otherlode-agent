@@ -59,6 +59,10 @@ collector releases with their change notes.
    `sbomPath` names the file. The review made a reason hide the home
    folder only where a path starts with it.
 4. **Server.** See its STATUS.
+5. **Each component's scope** (ADR 0094 amended on 2026-11-19), so the
+   server keeps paths off components the build marks optional or
+   excluded, such as `spring-boot-devtools`. In order: the proto field,
+   both bindings, then the reader sends it.
 
 Deferred, each its own decision: an SBOM uploaded from CI for an
 application that cannot ship the file, and SPDX or CycloneDX XML.

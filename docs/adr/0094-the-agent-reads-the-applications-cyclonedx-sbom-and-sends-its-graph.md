@@ -44,3 +44,13 @@ Spring's own jars are built with Gradle and carry no `pom.properties`, so the ag
   - Its default fails the build on a duplicate name, and the Maven plugin renames the second to `groupId-` and the name.
 - Waiting for the report delays a run's first dependency entries by one confirmed manifest.
 - The testkit's `dependency(group, artifact)` is unchanged, since identities are unchanged.
+
+## Amended on 2026-11-19: each component carries its scope
+
+Spring PetClinic's SBOM lists `spring-boot-devtools` as a direct dependency with the CycloneDX scope `optional`. Boot's Maven plugin leaves optional dependencies out of the jar it builds, so a path through devtools names a dependency the application does not ship. Agreed with Luke.
+
+- **The SBOM report carries each component's scope as written**: `required`, `optional`, `excluded`, or unspecified when the component gives none. The agent does not apply CycloneDX's default of `required`. CycloneDX's Maven plugin writes a scope on every component, and its Gradle plugin writes none.
+- **A scope other than the three CycloneDX values is a shape error**, so the SBOM reads unreadable, as a field of the wrong type does.
+- **The field lands as the report did**: in the proto first, then in both bindings, and only then does the agent send it.
+
+Rejected: dropping optional and excluded components in the agent. The agent reports what it read, and which paths count belongs to the server (server ADR 0104).
