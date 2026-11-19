@@ -48,12 +48,14 @@ collector releases with their change notes.
    the five bom-ref fields identifiers, so a ref over 768 bytes is
    shortened alike on both sides of a join. The collector's
    `deploy.md` says to upgrade it before the agent.
-3. **Agent: the reader.** The bounded JSON reader, tested against
-   JSONTestSuite. Finding the SBOM (`sbomPath`, then `Sbom-Location`,
-   then `META-INF/sbom/application.cdx.json`). The SHA-1 match, with
-   the file-name match for components that carry no hash. The report
-   delivered before any dependency entry. `dependencies.md`,
-   `configuration.md` and `data-sent.md` follow.
+3. **Agent: the reader.** 3a landed in `74960b6f`: the bounded JSON
+   reader (JSONTestSuite), finding the SBOM, and the SHA-1 match with
+   the file-name fallback, held but not sent. The review made a jar with
+   an unreadable hash ambiguous against a hashed SBOM, made duplicate
+   bom-refs unreadable, and bounded the reader's memory by counting
+   elements while it parses. 3b, in progress: sending the report before
+   any dependency entry, `sbomPath`, and `dependencies.md`,
+   `configuration.md` and `data-sent.md`.
 4. **Server.** See its STATUS.
 
 Deferred, each its own decision: an SBOM uploaded from CI for an
