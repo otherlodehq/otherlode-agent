@@ -1129,6 +1129,7 @@ class ExportScheduler(
                 manifest.skippedClasses.size + manifest.endpoints.size + manifest.disabledEndpointModules.size +
                 manifest.classLocations.size + manifest.classReferences.sumOf { it.referencedClasses.size } +
                 manifest.unreportedClasses.size + manifest.failedClasses.size + manifest.classesFailedToInitialize.size +
+                manifest.nothingToProbeClasses.sumOf { 1 + it.referencedClasses.size } +
                 manifest.dependencies.size +
                 manifest.externalClasses.size +
                 manifest.frameworkMarkers.size +

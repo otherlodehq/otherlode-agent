@@ -134,7 +134,7 @@ The testkit derives one status per dependency from the instances it heard from. 
 | Failed to load | No live reference, and your code references the jar from a class that a complete baseline declares and that failed to load. |
 | Failed to initialise | No live reference, no reference from a class that failed to load, and your code references the jar from a class that failed to initialise. |
 | Without evidence | No live reference, and the jar is referenced from a method with no hits whose class gives no evidence: in every instance that has a probe of the method, its static initialiser failed or is still running. A method of a skipped class gives none either. Its zero counts prove nothing. |
-| No live reference | The jar has no live reference, and some instance that lists it sent no complete baseline, so the testkit cannot tell unreferenced from unreached. |
+| No live reference | The jar has no live reference, and some instance that lists it sent no complete baseline, or a complete baseline that does not say it recorded the references of classes with nothing to probe, such as one from an agent that predates them or one sent while the dependency listing failed or timed out. The testkit cannot tell unreferenced from unreached. |
 | Unreferenced | A class from the jar loaded, and nothing in your code references the jar. |
 | Unreached | Your code references the jar, but only from methods that were never hit or classes that never loaded. |
 
@@ -161,7 +161,7 @@ A reference is any mention of a class in your bytecode that the running JVM can 
 - a supertype
 - a runtime-visible annotation on a class, method, field, or parameter, including the types its values name
 
-A dependency your code uses only through an annotation such as `@JsonProperty`, or only as a base class, still counts as referenced.
+A dependency your code uses only through an annotation such as `@JsonProperty`, or only as a base class, still counts as referenced. A class with nothing to probe, such as a Spring Data repository interface that extends a library type, holds its references at class level like any other class.
 
 These do not count:
 
@@ -177,7 +177,7 @@ The agent records references per method, and per class for references outside an
 A reference is live when either holds:
 
 - A method with hits holds it. The hit can come from any instance, including one that records no references, and it counts even when the instance whose baseline holds the reference never loaded the class.
-- A class holds it at class level (an annotation, a supertype, a field type), that class loaded in any instance, and it did not fail to initialise. A class loaded when an instance reported it as probed, skipped or unreported, so a skipped class's class-level reference is live.
+- A class holds it at class level (an annotation, a supertype, a field type), that class loaded in any instance, and it did not fail to initialise. A class loaded when an instance reported it as probed, skipped, unreported or with nothing to probe, so a skipped class's class-level reference is live.
 
 An inline method's own references never count, because its callers carry copies of the body. Read [methods and branches](methods-and-branches) for inline methods.
 
@@ -200,7 +200,7 @@ A reference to a class no loader can find is an absent reference. Typical causes
 | Failed to load | A complete static baseline from an instance whose scan declares the class that failed to load. |
 | Unreferenced, unreached | A complete [static baseline](classes#enable-the-baseline) from every instance that lists the dependency. Set `staticBaselineEnabled=true` to send it. |
 
-Without a complete baseline, the testkit cannot see a reference held in a class that never loaded, so a dependency that is unreached would read as unreferenced. The status is "no live reference" instead, which is true either way. An instance has a complete baseline once every chunk of one of its scans has arrived. A later scan that is still arriving does not undo it.
+Without a complete baseline, the testkit cannot see a reference held in a class that never loaded, so a dependency that is unreached would read as unreferenced. The status is "no live reference" instead, which is true either way. An instance has a complete baseline once every chunk of one of its scans has arrived. A later scan that is still arriving does not undo it. A complete baseline from an agent that predates the references of classes with nothing to probe, or one sent while the dependency listing failed or timed out, does not say it recorded them. It counts as no complete baseline here.
 
 Failed to load asks for review and claims no removal. The class may fail because of the very classpath that jar is on. Read [classes](classes#failed-to-load) for how the agent names a class that failed to load.
 
@@ -240,5 +240,5 @@ These rules apply to the queries:
 - When several dependencies carry the identity you asked for, as when a plain jar and a shaded jar both bundle it, `dependency` returns the one whose only identity it is. It throws `IllegalStateException` when none of them has it as its only identity, and the message names each candidate.
 - The five list queries and `absentReferences()` throw `IllegalStateException` until the testkit has heard from at least one instance and every instance it heard from has sent the "dependencies listed" flag. Call `awaitDependenciesListed` first.
 - `unreachedDependencies()`, `failedToLoadDependencies()` and `failedToInitializeDependencies()` throw `IllegalStateException` while an instance's zero counts are not evidence, as `neverHit` does. `dependency` throws then too, but only when the status it would return is unreached, no live reference, failed to load or failed to initialise, and the dependency has referencing sites.
-- `unreferencedDependencies()`, `unreachedDependencies()`, `failedToLoadDependencies()` and `failedToInitializeDependencies()` also throw `IllegalStateException` while any dependency reads no live reference or loaded, or no instance recorded references. A dependency reads no live reference only while some instance that lists it has sent no complete baseline, so run every instance with `staticBaselineEnabled=true`. `absentReferences()` throws when no instance recorded references.
+- `unreferencedDependencies()`, `unreachedDependencies()`, `failedToLoadDependencies()` and `failedToInitializeDependencies()` also throw `IllegalStateException` while any dependency reads no live reference or loaded, or no instance recorded references. A dependency reads no live reference only while some instance that lists it has sent no complete baseline, or a complete baseline that does not say it recorded the references of classes with nothing to probe, so run every instance with `staticBaselineEnabled=true`. `absentReferences()` throws when no instance recorded references.
 - Hits and reference sites that separate used from unreached arrive like any probe data. Wait for them with `awaitSettled`.

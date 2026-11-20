@@ -365,7 +365,7 @@ The testkit lists skipped classes with `collector.skippedClasses()`.
 otherlode: com.acme.shop.Plugin was woven and registered but the JVM never defined it; its probes are withheld for good
 ```
 
-At shutdown the agent adds `otherlode: 3 classes were woven and registered but never confirmed defined`.
+At shutdown the agent adds `otherlode: 3 classes were woven and registered but never confirmed defined`. A class with nothing to probe that the JVM never defined is counted apart, in `otherlode: <n> classes had nothing to probe and were never confirmed defined`.
 
 The agent rewrote the class, and then two sweeps in a row found it not defined. Most often the JVM refused to define the class for a reason in your application, such as a supertype it cannot load. A class the verifier rejects is defined, so it does not cause this line. See [failed to initialise](classes#failed-to-initialise). Run the application without the agent. If the class loads there, report the class and its loader.
 

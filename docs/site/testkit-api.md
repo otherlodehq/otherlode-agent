@@ -181,7 +181,7 @@ Dependency queries apply the dependency rules within the one test JVM. See [depe
 The six list queries sort by `DependencyStatus.identityKey`, except `absentReferences`, which sorts by class name. They throw `IllegalStateException` in these cases:
 
 - No instance has been heard from yet, or an instance has not finished listing its dependencies. Call `awaitDependenciesListed` first.
-- For `unreferencedDependencies`, `unreachedDependencies`, `failedToLoadDependencies` and `failedToInitializeDependencies`: no instance records references, which needs `includePackages`, or some dependency cannot be split into unreferenced and unreached. A dependency cannot be split when it reads `LOADED`, because no instance that lists it records references, or `NO_LIVE_REFERENCE`, because an instance that lists it and records references sent no complete static baseline (`staticBaselineEnabled=true`). The message names each such dependency.
+- For `unreferencedDependencies`, `unreachedDependencies`, `failedToLoadDependencies` and `failedToInitializeDependencies`: no instance records references, which needs `includePackages`, or some dependency cannot be split into unreferenced and unreached. A dependency cannot be split when it reads `LOADED`, because no instance that lists it records references, or `NO_LIVE_REFERENCE`, because an instance that lists it and records references sent no complete static baseline (`staticBaselineEnabled=true`), or a complete baseline that does not say it recorded the references of classes with nothing to probe. The message names each such dependency.
 - For `absentReferences`: no instance records references.
 - For `unreachedDependencies`, `failedToLoadDependencies` and `failedToInitializeDependencies`, and for `dependency` in the cases [Queries that refuse](#queries-that-refuse) names: an instance's zero counts are not evidence.
 
@@ -560,7 +560,7 @@ What the dependency rules say about one dependency.
 | `UNLOADED` | Listed from a startup classpath, and no instance loaded a class from it. |
 | `UNREFERENCED` | A class from it loaded, and a complete baseline shows nothing in your code references it. |
 | `UNREACHED` | Referenced only from methods no instance hit or classes no instance loaded, per a complete baseline. |
-| `NO_LIVE_REFERENCE` | Loaded, with no live reference, from an instance that sent no complete baseline. It is unreferenced or unreached, and the two cannot be told apart. |
+| `NO_LIVE_REFERENCE` | Loaded, with no live reference, from an instance that sent no complete baseline, or a complete baseline that does not say it recorded the references of classes with nothing to probe, such as one from an agent that predates them or one sent while the dependency listing failed or timed out. It is unreferenced or unreached, and the two cannot be told apart. |
 | `FAILED_TO_LOAD` | Loaded, with no live reference, and referenced from a class that failed to load. A prompt to review, not a claim that it can go. |
 | `USED` | Referenced from a method that any instance hit, or at class level by a class that any instance loaded and that did not fail to initialise. |
 | `LOADED` | Loaded, and nothing further is claimed, because no instance that lists it records references. |

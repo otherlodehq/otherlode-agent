@@ -427,7 +427,7 @@ class OtherlodeInstrumentation(
             )
         }
         if (methods.isEmpty() && analysis.defaultSites.isEmpty() && !analysis.hasTypeInitializer) {
-            if (analysedBytes != null) registry.recordNothingToProbe(typeDescription.name)
+            if (analysedBytes != null) recordNothingToProbe(typeDescription, classLoader, analysis)
             return builder
         }
         if (analysis.isKotlinClass && !analysis.hasLineNumbers) {
@@ -942,6 +942,17 @@ class OtherlodeInstrumentation(
                     "at run time, such as a deployed WAR, so this deployment may have such a blind spot",
             )
         }
+    }
+
+    private fun recordNothingToProbe(
+        typeDescription: TypeDescription,
+        classLoader: ClassLoader?,
+        analysis: BranchSiteAnalyzer.Analysis,
+    ) {
+        val references = ReferencesKept(classLoader)
+        val kept = references.keep(analysis.classReferences)
+        for ((name, location) in references.kept()) externalClassRegistry.record(name, location)
+        registry.inTransform { registry.recordNothingToProbe(typeDescription.name, classLoader, kept) }
     }
 
     private inner class ReferencesKept(

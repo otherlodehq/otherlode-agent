@@ -282,6 +282,10 @@ public class OtherlodeTestCollector internal constructor(
     ) {
         val received: MutableSet<Int> = ConcurrentHashMap.newKeySet()
         val declaredClasses: MutableMap<String, DeclaredClassInfo> = ConcurrentHashMap()
+        val unprobedReferences: MutableMap<String, List<String>> = ConcurrentHashMap()
+
+        @Volatile
+        var unprobedReferencesRecorded: Boolean = true
         val complete: Boolean get() = (0 until chunkCount).all { it in received }
     }
 
@@ -378,6 +382,7 @@ public class OtherlodeTestCollector internal constructor(
     private val externalClassesByName = ConcurrentHashMap<InstanceKey<String>, ExternalClassView>()
     private val classLevelReferences = ConcurrentHashMap<InstanceKey<Int>, List<String>>()
     private val classNamesByClassId = ConcurrentHashMap<InstanceKey<Int>, String>()
+    private val nothingToProbeReferences = ConcurrentHashMap<InstanceKey<String>, List<String>>()
     private val instancesRecordingReferences: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val initializationFailures = ConcurrentHashMap<InstanceKey<String>, Set<InitializationFailure>>()
@@ -1256,8 +1261,8 @@ public class OtherlodeTestCollector internal constructor(
     internal fun unreportedClasses(): List<String> = checked { unreportedByClassName.keys.sorted() }
 
     /**
-     * Class names a manifest reported as failed to load and no manifest named as probed, skipped or
-     * unreported, sorted. [neverLoaded] leaves these out.
+     * Class names a manifest reported as failed to load and no manifest named as probed, skipped,
+     * unreported or with nothing to probe, sorted. [neverLoaded] leaves these out.
      */
     public fun failedToLoad(): List<String> = checked { failedToLoadNames().sorted() }
 
@@ -1267,7 +1272,7 @@ public class OtherlodeTestCollector internal constructor(
      * Class names that failed to initialise in some instance and initialised in none, sorted. A
      * class failed to initialise when a manifest names it in `classes_failed_to_initialize`. Some
      * classes whose supertypes reach such a class count too. Lists only classes a manifest named as
-     * probed, skipped or unreported. [neverHit] and the class findings leave these out.
+     * probed, skipped, unreported or with nothing to probe. [neverHit] and the class findings leave these out.
      */
     public fun failedToInitialize(): List<String> = checked { failedToInitializeNames().sorted() }
 
@@ -1413,8 +1418,8 @@ public class OtherlodeTestCollector internal constructor(
         checked { kotlinKindByClassName[className] ?: consultedDeclaredClasses[className]?.kotlinKind }
 
     /**
-     * Class names a complete static baseline declared and no manifest named as probed, skipped or
-     * unreported, sorted. Lists a class only when a complete scan declares a method of it that is not
+     * Class names a complete static baseline declared and no manifest named as probed, skipped,
+     * unreported or with nothing to probe, sorted. Lists a class only when a complete scan declares a method of it that is not
      * inline, generated or unread. Leaves out a class in [failedToLoad] and the scan of an instance that
      * is not live and either sent no delta batch or ended while starting. Throws [IllegalStateException]
      * if no static baseline scan has completed, or while a live instance is starting, has sent no delta
@@ -2355,7 +2360,9 @@ public class OtherlodeTestCollector internal constructor(
                             unsplit.joinToString(", ") { it.identityKey }
                     }
                 "unreferenced and unreached need references_recorded (the agent's includePackages set) and a complete static " +
-                    "baseline (staticBaselineEnabled=true) from every instance that lists the dependency; $which"
+                    "baseline (staticBaselineEnabled=true) from every instance that lists the dependency. A complete baseline that " +
+                    "does not say it recorded the references of classes with nothing to probe counts as no complete baseline, " +
+                    "such as one from an older agent or one sent while the dependency listing failed or timed out; $which"
             }
         }
         val matching = report.findings.filter { it.status == status }.sortedBy { it.identityKey }
@@ -2434,6 +2441,15 @@ public class OtherlodeTestCollector internal constructor(
                         val className = classNamesByClassId[key] ?: "class_id ${key.id}"
                         HeldReferences(className, null, null, ReferenceOrigin.MANIFEST_CLASS, referenced)
                     }
+            val nothingToProbeHeld =
+                nothingToProbeReferences
+                    .filterKeys { it.serviceInstanceId == instanceId }
+                    .map { (key, referenced) -> HeldReferences(key.id, null, null, ReferenceOrigin.MANIFEST_CLASS, referenced) }
+            val unprobedHeld =
+                latestScans[instanceId]
+                    ?.unprobedReferences
+                    .orEmpty()
+                    .map { (className, referenced) -> HeldReferences(className, null, null, ReferenceOrigin.BASELINE, referenced) }
             val declaredReferences =
                 latestScans[instanceId]
                     ?.declaredClasses
@@ -2455,10 +2471,11 @@ public class OtherlodeTestCollector internal constructor(
                 instanceId = instanceId,
                 referencesRecorded = instanceId in instancesRecordingReferences,
                 baselineComplete = instanceId in latestScans,
+                unprobedReferencesRecorded = latestScans[instanceId]?.unprobedReferencesRecorded ?: false,
                 dependencies = dependencyLocations.filterKeys { it.serviceInstanceId == instanceId }.values.toList(),
                 loadedClassesTotal = loadedClassesTotals.filterKeys { it.serviceInstanceId == instanceId }.mapKeys { it.key.id },
                 externalClasses = externalClassesByName.filterKeys { it.serviceInstanceId == instanceId }.mapKeys { it.key.id },
-                references = methodReferences + classReferences + declaredReferences,
+                references = methodReferences + classReferences + nothingToProbeHeld + unprobedHeld + declaredReferences,
                 loadedClassNames = loadedClassNamesByInstance[instanceId].orEmpty().toSet(),
             )
         }
@@ -2579,6 +2596,7 @@ public class OtherlodeTestCollector internal constructor(
                     unreportedByClassName.putIfAbsent(unreported.className, unreported)
                     dynamicallyKnownClassNames += unreported.className
                 }
+                for (nothingToProbe in manifest.nothingToProbeClasses) dynamicallyKnownClassNames += nothingToProbe.className
                 for (failed in manifest.failedClasses) failedClassNames += failed.className
                 for (classLocation in manifest.classLocations) {
                     val className = classNamesByClassId[classLocation.classId] ?: continue
@@ -2654,6 +2672,15 @@ public class OtherlodeTestCollector internal constructor(
         }
         manifest.skippedClasses.forEach { loaded += it.className }
         manifest.unreportedClasses.forEach { loaded += it.className }
+        for (nothingToProbe in manifest.nothingToProbeClasses) {
+            loaded += nothingToProbe.className
+            nothingToProbeReferences.merge(
+                InstanceKey(instanceId, nothingToProbe.className),
+                nothingToProbe.referencedClasses,
+            ) { kept, offered ->
+                (kept + offered).distinct()
+            }
+        }
         for (references in manifest.classReferences) {
             classLevelReferences[InstanceKey(instanceId, references.classId)] = references.referencedClasses
         }
@@ -2728,6 +2755,8 @@ public class OtherlodeTestCollector internal constructor(
                             classReferences = declaredClass.referencedClasses,
                         )
                 }
+                for (unprobed in baseline.unprobedClasses) progress.unprobedReferences[unprobed.className] = unprobed.referencedClasses
+                if (!baseline.unprobedReferencesRecorded) progress.unprobedReferencesRecorded = false
                 for (external in baseline.externalClasses) {
                     externalClassesByName.putIfAbsent(
                         InstanceKey(instanceId, external.className),

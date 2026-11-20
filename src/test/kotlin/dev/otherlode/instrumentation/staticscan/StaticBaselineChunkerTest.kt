@@ -382,4 +382,67 @@ class StaticBaselineChunkerTest {
         assertEquals("Wide", failure.className)
         assertEquals(ChunkBound.ELEMENTS, failure.bound)
     }
+
+    @Test
+    fun `an unprobed class weighs its references and carries the mappings of the names it references first`() {
+        val mappingA = ExternalClass("org.lib.A", 1)
+        val mappingB = ExternalClass("org.lib.B", 2)
+        val result =
+            StaticScanResult(
+                declaredClasses = listOf(DeclaredClass("D", listOf(DeclaredMethod("m", "()V", referencedClasses = listOf("org.lib.A"))))),
+                unreadableClasses = emptyList(),
+                unprobedClasses =
+                    listOf(
+                        UnprobedClass("U1", "r", listOf("org.lib.A", "org.lib.B")),
+                        UnprobedClass("U2", "r", listOf("org.lib.B")),
+                    ),
+                externalClasses = listOf(mappingA, mappingB),
+                unprobedReferencesRecorded = true,
+            )
+
+        val chunks = StaticBaselineChunker.chunk(result, resource, scannedAt = 1L, maxEntriesPerChunk = 100)
+
+        val chunk = chunks.single()
+        assertEquals(listOf("org.lib.A", "org.lib.B"), chunk.unprobedClasses.first().referencedClasses)
+        assertEquals(listOf(mappingA, mappingB), chunk.externalClasses, "each mapping travels once")
+        assertTrue(chunk.unprobedReferencesRecorded)
+    }
+
+    @Test
+    fun `an unprobed class's mapping is placed in the chunk of the first class that references it`() {
+        val mapping = ExternalClass("org.lib.A", 1)
+        val result =
+            StaticScanResult(
+                declaredClasses = emptyList(),
+                unreadableClasses = emptyList(),
+                unprobedClasses =
+                    listOf(
+                        UnprobedClass("U1", "r", listOf("org.lib.A")),
+                        UnprobedClass("U2", "r", listOf("org.lib.A")),
+                    ),
+                externalClasses = listOf(mapping),
+                unprobedReferencesRecorded = true,
+            )
+
+        val chunks = StaticBaselineChunker.chunk(result, resource, scannedAt = 1L, maxEntriesPerChunk = 3)
+
+        assertEquals(listOf(listOf("U1"), listOf("U2")), chunks.map { c -> c.unprobedClasses.map { it.className } })
+        assertEquals(listOf(listOf(mapping), emptyList()), chunks.map { it.externalClasses })
+        assertTrue(chunks.all { it.unprobedReferencesRecorded }, "every chunk carries the flag")
+    }
+
+    @Test
+    fun `the flag is false on every chunk when the scan does not say its unprobed references were recorded`() {
+        val result =
+            StaticScanResult(
+                declaredClasses = listOf(declared("A", 3), declared("B", 3)),
+                unreadableClasses = emptyList(),
+                unprobedClasses = listOf(UnprobedClass("U", "r")),
+            )
+
+        val chunks = StaticBaselineChunker.chunk(result, resource, scannedAt = 1L, maxEntriesPerChunk = 4)
+
+        assertTrue(chunks.size > 1)
+        assertTrue(chunks.none { it.unprobedReferencesRecorded })
+    }
 }

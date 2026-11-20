@@ -535,6 +535,60 @@ class StaticBaselineScannerTest {
         )
     }
 
+    private fun repositoryBytes(internalName: String): ByteArray {
+        val cw = ClassWriter(0)
+        cw.visit(
+            Opcodes.V17,
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_INTERFACE or Opcodes.ACC_ABSTRACT,
+            internalName,
+            null,
+            "java/lang/Object",
+            arrayOf("org/lib/Base"),
+        )
+        val method = cw.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT, "find", "()Ljava/lang/Object;", null, null)
+        method.visitAnnotation("Lorg/lib/Tag;", true).visitEnd()
+        method.visitEnd()
+        cw.visitEnd()
+        return cw.toByteArray()
+    }
+
+    @Test
+    fun `an unprobed class carries its class-level references, and an unprobed class with none names no library type`() {
+        val root =
+            directoryRoot(
+                "com/example/target/Repo.class" to repositoryBytes("com/example/target/Repo"),
+                "com/example/target/AbstractOnlyInterface.class" to classBytes("java/test/com/example/target/AbstractOnlyInterface.class"),
+            )
+
+        val result = StaticBaselineScanner(listOf("com.example.target")).scan(listOf(root))
+
+        val byName = result.unprobedClasses.associateBy { it.className }
+        val repoReferences = byName.getValue("com.example.target.Repo").referencedClasses
+        assertEquals(setOf("org.lib.Base", "org.lib.Tag"), repoReferences.filterNot { it.startsWith("java.") }.toSet())
+        assertEquals(repoReferences.size, repoReferences.toSet().size)
+        assertTrue(byName.getValue("com.example.target.AbstractOnlyInterface").referencedClasses.all { it.startsWith("java.") })
+        assertTrue(result.unprobedReferencesRecorded)
+    }
+
+    @Test
+    fun `a scan with no include rules does not say it recorded unprobed references`() {
+        assertFalse(StaticBaselineScanner(emptyList()).scan(emptyList()).unprobedReferencesRecorded)
+    }
+
+    @Test
+    fun `a result without references empties the unprobed references and no longer says they were recorded`() {
+        val result =
+            StaticScanResult(
+                declaredClasses = emptyList(),
+                unreadableClasses = emptyList(),
+                unprobedClasses = listOf(dev.otherlode.export.UnprobedClass("a.B", "r", listOf("org.lib.Base"))),
+                unprobedReferencesRecorded = true,
+            ).withoutReferences()
+
+        assertEquals(emptyList(), result.unprobedClasses.single().referencedClasses)
+        assertFalse(result.unprobedReferencesRecorded)
+    }
+
     @Test
     fun `an in-scope class with no concrete methods is reported as unprobed, not declared`() {
         val root =

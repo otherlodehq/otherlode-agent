@@ -67,13 +67,13 @@ The agent splits a payload that would be larger than its cap into several reques
 | Payload | Entry cap | Element bound |
 |---|---|---|
 | Delta batch | 20,000 entries (probe, endpoint and dependency deltas together) | 450,000 |
-| Probe manifest | 5,000 entries. A class counts as one, plus one for each probe, call edge and referenced class. A branch site counts as one, plus one for each condition part, outcome, guarded line range and case label part | 90,000 |
-| Static baseline | About 20,000 entries, where a declared class weighs its methods plus their call edges, branch sites and references | 180,000 |
+| Probe manifest | 5,000 entries. A class counts as one, plus one for each probe, call edge and referenced class, and a class with nothing to probe counts as one plus its referenced classes. A branch site counts as one, plus one for each condition part, outcome, guarded line range and case label part | 90,000 |
+| Static baseline | About 20,000 entries, where a declared class weighs its methods plus their call edges, branch sites and references, and an unprobed class weighs one plus its references | 180,000 |
 | Class listing | 20,000 class names | 90,000 |
 
 The agent never splits a class across requests. A class with more entries than its entry cap goes out in a request of its own. A class can also break the byte or element bound on its own, and what the agent does then depends on the payload:
 
-- **Manifest.** The class goes out as a skipped class with the reason `too large to report: its manifest entries exceed the ingest limits`, in place of its probes. Otherlode counts it as loaded and claims nothing about its methods. The agent leaves the class's probe deltas out of every delta batch and logs a `WARNING` that names the class. The classes behind it go out as usual.
+- **Manifest.** A class with probes goes out as a skipped class with the reason `too large to report: its manifest entries exceed the ingest limits`, in place of its probes. Otherlode counts it as loaded and claims nothing about its methods. The agent leaves the class's probe deltas out of every delta batch and logs a `WARNING` that names the class. A class with nothing to probe whose references alone break a bound goes out the same way, with the same reason and a `WARNING`. If some of its references were already sent and later ones break a bound, the agent sends no more of them and logs a `WARNING` that says its later references are not reported. The classes behind it go out as usual.
 - **Static baseline.** The agent sends no chunk of the scan and logs one `WARNING` that names the class and the bound. The run has no complete scan, so Otherlode makes no never-loaded claim for it.
 - **Class listing and delta batch.** A class name is at most 65,535 bytes, and a class never has more deltas than probe locations in its manifest, so neither can break a bound on its own.
 
@@ -95,7 +95,7 @@ Every payload carries the same resource attributes. `manifest_confirmed` is the 
 | `agent_version` | The agent jar's version, empty when unknown |
 | `flush_interval_seconds` | The value of `flushIntervalSeconds`, in whole seconds |
 | `fields_stripped` | Never set by the agent. A collector with redaction on sets it on a payload it dropped a field from |
-| `manifest_confirmed` | False until the receiver stores a probe manifest of this run that held at least one class, then true on every payload after. The agent sets it only from deliveries it saw confirmed, so a manifest whose answer was lost does not count. It never goes back to false |
+| `manifest_confirmed` | False until the receiver stores a probe manifest of this run that held at least one class, including a class with nothing to probe, then true on every payload after. The agent sets it only from deliveries it saw confirmed, so a manifest whose answer was lost does not count. It never goes back to false |
 
 The agent adds no host name, address, user name, environment variable or system property. Resource attributes come from your configuration, from OpenTelemetry's `service.*` and `deployment.environment*` settings (see [configuration options](configuration)), and from service name detection when you set none.
 
@@ -160,6 +160,7 @@ The manifest says what each id in a delta batch names. It carries the resource a
 | `unplaced_verification_failures` | How many `VerifyError` messages were in no format the agent reads, plus the messages the agent had no room to keep. Every manifest carries the run's total |
 | `verifier_rejections_watched` | True when the agent's hook on `VerifyError` is installed. Every manifest of a run agrees |
 | `unreported_classes` | Name of a class the agent found loaded that the JVM offered to no transformer, and the time |
+| `nothing_to_probe_classes` | Name of a loaded class with nothing to probe, such as an interface with only abstract methods, and the names of the classes outside your include rules that it references. The agent sends the class after the JVM has defined it. It sends each referenced name once, and a later entry for the same class carries only names not sent before |
 | `endpoints` | Per endpoint: `endpoint_id`, verb, route template, the framework's own spelling of the template, framework name, how it was discovered, whether the template is a path, a regex or a servlet pattern, and the handler class, method and descriptor when known |
 | `disabled_endpoint_modules` | Module name, the reason, the time, and a kind naming why: a linkage error, an advice failure, a transform failure, a route walk failure, a hook that matched no method, a module your configuration kept off, or routes the module has no point to count at. The kind is unset for a module that dropped endpoint records before the agent finished installing. The reason is the error's text for a linkage error and the exception's class name for any other exception. Otherwise it is a sentence from the agent, such as the setting that kept the module off |
 | `framework_markers` | Per marker: its id, the class set that matched as fully qualified names, and the time of the sweep that saw it. The agent delivers each once per run. See [frameworks with no module](endpoints#frameworks-with-no-module) |
@@ -214,7 +215,8 @@ The agent sends a static baseline only when you set `staticBaselineEnabled`. A b
 |---|---|
 | `declared_classes` | Per class: name, super class and interface names, source file name, body kind, source name, Kotlin class kind, names of classes it refers to outside any probed method, and per method the name, descriptor, parameter names, generic signature, the compiler construct that generated it or the unread shape it has, flags for inline, static, lambda body and extension receiver, call edges, branch sites (with conditions and site keys) and referenced classes |
 | `unreadable_classes` | Name of a class file the scanner could not read, and the reason |
-| `unprobed_classes` | Name of a class with no method to count, and the reason |
+| `unprobed_classes` | Name of a class with no method to count, the reason, and the names of the classes it references |
+| `unprobed_references_recorded` | True when each unprobed class carries its references. It is false when the agent sent the scan without references |
 | `external_classes` | The same mapping as in the manifest |
 | `include_rules` | The include and exclude rules the scan applied, as the agent parsed them: `include_packages` and `exclude_packages` |
 

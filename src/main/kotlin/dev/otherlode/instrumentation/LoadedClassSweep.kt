@@ -83,6 +83,10 @@ open class LoadedClassSweep(
         if (withheld > 0) {
             log.log(Level.WARNING, "otherlode: $withheld classes were woven and registered but never confirmed defined")
         }
+        val withheldNothingToProbe = registry.withheldNothingToProbeClassCount()
+        if (withheldNothingToProbe > 0) {
+            log.log(Level.WARNING, "otherlode: $withheldNothingToProbe classes had nothing to probe and were never confirmed defined")
+        }
         val withheldEndpointClasses = endpointRegistry.withheldForGoodClassCount()
         if (withheldEndpointClasses > 0) {
             log.log(

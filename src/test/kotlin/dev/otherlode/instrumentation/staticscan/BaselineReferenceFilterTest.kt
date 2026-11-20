@@ -16,6 +16,7 @@ import dev.otherlode.export.ExternalClass
 import dev.otherlode.export.ProbeManifest
 import dev.otherlode.export.ResourceAttributes
 import dev.otherlode.export.StaticBaseline
+import dev.otherlode.export.UnprobedClass
 import dev.otherlode.registry.DependencyRegistry
 import dev.otherlode.registry.ExternalClassRegistry
 import dev.otherlode.registry.ProbeRegistry
@@ -90,8 +91,10 @@ class BaselineReferenceFilterTest {
                     ),
                 ),
             unreadableClasses = emptyList(),
+            unprobedClasses = listOf(UnprobedClass("com.acme.Repo", "no concrete methods to probe", referencing)),
             ownClassNames = setOf("com.acme.App", "com.acme.OwnOutOfScope", "com.acme.boot.NestedOwn"),
             flatJarClassNames = setOf("org.flat.InDependency", "org.flat.AdoptersJar"),
+            unprobedReferencesRecorded = true,
         )
 
     @Test
@@ -108,6 +111,12 @@ class BaselineReferenceFilterTest {
         val declared = filtered.declaredClasses.single()
         assertEquals(kept, declared.referencedClasses)
         assertEquals(kept, declared.methods.single().referencedClasses)
+        assertEquals(
+            kept,
+            filtered.unprobedClasses.single().referencedClasses,
+            "an unprobed class's references are filtered as a declared class's are",
+        )
+        assertTrue(filtered.unprobedReferencesRecorded)
         assertEquals(
             listOf(
                 ExternalClass("org.lib.Indexed", lib),
@@ -237,7 +246,7 @@ class BaselineReferenceFilterTest {
         dependencies.markListingComplete()
         val exporter = RecordingExporter()
         val second = DeclaredClass("com.acme.Second", listOf(DeclaredMethod("m", "()V")))
-        val scan = scanReferencingEverything().let { it.copy(declaredClasses = it.declaredClasses + second) }
+        val scan = scanReferencingEverything().let { it.copy(declaredClasses = it.declaredClasses + second, unprobedClasses = emptyList()) }
         val publisher =
             StaticBaselinePublisher(
                 { scan },
@@ -365,6 +374,42 @@ class BaselineReferenceFilterTest {
         val declared = baseline.declaredClasses.single()
         assertTrue(declared.referencedClasses.isEmpty())
         assertTrue(declared.methods.all { it.referencedClasses.isEmpty() })
+        assertTrue(
+            baseline.unprobedClasses
+                .single()
+                .referencedClasses
+                .isEmpty(),
+        )
+        assertEquals(false, baseline.unprobedReferencesRecorded, "references dropped, so the baseline does not say they were recorded")
+    }
+
+    @Test
+    fun `a reference only an unprobed class makes is mapped in that class's chunk, and the baseline says they were recorded`() {
+        val dependencies = indexedRegistry()
+        val lib = dependencies.addListed("lib", "org.lib.Only")
+        dependencies.markListingComplete()
+        val exporter = RecordingExporter()
+        val scan =
+            StaticScanResult(
+                declaredClasses = listOf(DeclaredClass("com.acme.App", listOf(DeclaredMethod("run", "()V")))),
+                unreadableClasses = emptyList(),
+                unprobedClasses = listOf(UnprobedClass("com.acme.Repo", "no concrete methods to probe", listOf("org.lib.Only"))),
+                ownClassNames = setOf("com.acme.App", "com.acme.Repo"),
+                unprobedReferencesRecorded = true,
+            )
+
+        StaticBaselinePublisher(
+            { scan },
+            exporter,
+            ProbeRegistry(),
+            StaticBaselineMismatchDetector(),
+            filterReferences = BaselineReferenceFilter(dependencies, externalRegistry(dependencies))::filter,
+        ).run(resource)
+
+        val baseline = exporter.baselines.single()
+        assertEquals(listOf("org.lib.Only"), baseline.unprobedClasses.single().referencedClasses)
+        assertEquals(listOf(ExternalClass("org.lib.Only", lib)), baseline.externalClasses)
+        assertTrue(baseline.unprobedReferencesRecorded)
     }
 
     @Test

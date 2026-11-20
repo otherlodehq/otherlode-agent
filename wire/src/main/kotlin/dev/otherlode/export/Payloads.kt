@@ -564,7 +564,8 @@ enum class BodyKind {
  *
  * [starting] is true while the application's class loading has not settled.
  * [sbom] is the run's SBOM, set whole until a manifest carrying it is confirmed, and null otherwise.
- * [nothingToProbeClasses] are loaded classes with no probe, each sent once with its references.
+ * [nothingToProbeClasses] are loaded classes with no probe and their references. A later entry for a
+ * class name carries only references not yet sent.
  * [verifierRejectionsWatched] is true when the run watches the JVM's `VerifyError`.
  * [frameworkMarkers] are frameworks whose routing loaded in this JVM. [classListingBlind] is true
  * when a class the include rules admit loaded that the run's class listing may not hold, such as one

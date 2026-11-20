@@ -314,6 +314,7 @@ class InitGapEvidenceTest {
                 resource("i-1"),
                 listOf(DeclaredClass("com.acme.Slow", listOf(DeclaredMethod("run", "()V", referencedClasses = listOf("org.example.Lib"))))),
                 scannedAt = 1000L,
+                unprobedReferencesRecorded = true,
             ),
         )
     }
@@ -344,6 +345,7 @@ class InitGapEvidenceTest {
                     DeclaredClass("com.acme.Ok", listOf(DeclaredMethod("idle", "()V", referencedClasses = listOf("org.example.Lib")))),
                 ),
                 scannedAt = 1000L,
+                unprobedReferencesRecorded = true,
             ),
         )
 

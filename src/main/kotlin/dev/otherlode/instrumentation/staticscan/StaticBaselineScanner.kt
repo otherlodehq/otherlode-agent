@@ -33,7 +33,8 @@ import java.util.zip.ZipEntry
  * directory root or under `BOOT-INF/classes`/`WEB-INF/classes`, in scope or not: the adopter's own
  * code. [flatJarClassNames] is every class name whose kept copy is at the root of a jar. Both only
  * filter the scan's references and are never sent. [externalClasses] maps the referenced names the
- * scan kept to their dependency, or to absent.
+ * scan kept to their dependency, or to absent. [unprobedReferencesRecorded] is true when each unprobed
+ * class carries its references.
  */
 data class StaticScanResult(
     val declaredClasses: List<DeclaredClass>,
@@ -42,6 +43,7 @@ data class StaticScanResult(
     val ownClassNames: Set<String> = emptySet(),
     val flatJarClassNames: Set<String> = emptySet(),
     val externalClasses: List<ExternalClass> = emptyList(),
+    val unprobedReferencesRecorded: Boolean = false,
 ) {
     /** Every class name the scan saw, in any bucket. */
     fun allClassNames(): Set<String> =
@@ -51,9 +53,11 @@ data class StaticScanResult(
             unprobedClasses.mapTo(this) { it.className }
         }
 
-    /** This result with every method's and every class's reference list emptied. */
+    /** This result with every method's and every class's reference list emptied, and the unprobed references unrecorded. */
     fun withoutReferences(): StaticScanResult =
         copy(
+            unprobedClasses = unprobedClasses.map { it.copy(referencedClasses = emptyList()) },
+            unprobedReferencesRecorded = false,
             declaredClasses =
                 declaredClasses.map { declared ->
                     declared.copy(
@@ -91,7 +95,15 @@ class StaticBaselineScanner(
         val ownClassNames = HashSet<String>()
         val flatJarClassNames = HashSet<String>()
 
-        fun toResult() = StaticScanResult(declared, unreadable, unprobed, ownClassNames, flatJarClassNames)
+        fun toResult(referencesRecorded: Boolean) =
+            StaticScanResult(
+                declared,
+                unreadable,
+                unprobed,
+                ownClassNames,
+                flatJarClassNames,
+                unprobedReferencesRecorded = referencesRecorded,
+            )
     }
 
     private class ClassSource(
@@ -163,7 +175,7 @@ class StaticBaselineScanner(
         } finally {
             jarFiles.forEach { runCatching { it.close() } }
         }
-        return buckets.toResult()
+        return buckets.toResult(includePackages.isNotEmpty())
     }
 
     private fun searchPath(
@@ -398,7 +410,7 @@ class StaticBaselineScanner(
             if (!typeNameMatcher.matches(typeDescription)) return
             val scanned = declaredMethodsOf(typeDescription, className, source, search, buckets.tableCache)
             if (scanned.methods.isEmpty()) {
-                buckets.unprobed += UnprobedClass(className, "no concrete methods to probe")
+                buckets.unprobed += UnprobedClass(className, "no concrete methods to probe", scanned.classReferences)
                 return
             }
             buckets.declared +=

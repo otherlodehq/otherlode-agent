@@ -94,6 +94,7 @@ class BaselineUnionAndLivenessTest {
                 resource = resource(instanceId),
                 declaredClasses = classes,
                 scannedAt = scannedAt,
+                unprobedReferencesRecorded = true,
                 chunkIndex = chunkIndex,
                 chunkCount = chunkCount,
                 externalClasses = externals,

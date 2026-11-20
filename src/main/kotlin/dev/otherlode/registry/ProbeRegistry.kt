@@ -9,6 +9,7 @@ import dev.otherlode.export.DeltaBatch
 import dev.otherlode.export.FailedClass
 import dev.otherlode.export.InitializationFailure
 import dev.otherlode.export.KotlinKind
+import dev.otherlode.export.NothingToProbeClass
 import dev.otherlode.export.PayloadKind
 import dev.otherlode.export.PayloadWeight
 import dev.otherlode.export.ProbeDelta
@@ -36,7 +37,7 @@ import java.util.concurrent.atomic.AtomicLong
  * as a skipped class, and leaves its probe deltas out of every delta batch.
  *
  * @property confirmsDefinitions When true, [computeManifestDeltas] and [manifest] withhold a class's
- * probe locations and its [ClassLocation] and [ClassReferences] records until the class is confirmed
+ * probe locations, its [ClassLocation] and [ClassReferences] records and a [NothingToProbeClass] until the class is confirmed
  * defined: by a probe count above zero, or in [confirmFrom] by its name or a collected classloader. When
  * false, [confirmFrom] tracks nothing.
  */
@@ -98,9 +99,28 @@ open class ProbeRegistry(
         var oversizeLogged = false
     }
 
+    private class NothingToProbeEntry(
+        val className: String,
+        val classLoaderRef: WeakReference<ClassLoader>?,
+        references: List<String>,
+        attempt: DefinitionAttempt?,
+        unwatchable: Boolean,
+        sequence: Long,
+    ) {
+        var pending: List<String> = references
+        val sent: MutableSet<String> = HashSet()
+        var delivered: Boolean = false
+
+        @Volatile
+        var oversize: Boolean = false
+
+        val watch: DefinitionWatch = DefinitionWatch(attempt, unwatchable, sequence)
+    }
+
     private class SkippedEntry(
         val reason: String,
         val skippedAt: Long,
+        val forNothingToProbe: Boolean = false,
     ) {
         var manifestIncluded: Boolean = false
     }
@@ -149,6 +169,7 @@ open class ProbeRegistry(
         internal val stagedUnreported: List<Any>,
         internal val stagedFailed: List<Any> = emptyList(),
         internal val stagedInitializationFailures: List<Any> = emptyList(),
+        internal val stagedNothingToProbe: List<Any> = emptyList(),
         internal val weight: PayloadWeight,
     )
 
@@ -160,6 +181,7 @@ open class ProbeRegistry(
     private val initializationFailures = ConcurrentHashMap<Pair<String, InitializationFailure>, InitializationFailureEntry>()
     private val unplacedVerificationFailures = AtomicLong(0)
     private val nothingToProbeClassNames = ConcurrentHashMap.newKeySet<String>()
+    private val nothingToProbeByName = ConcurrentHashMap<String, NothingToProbeEntry>()
     private val nextClassId = AtomicInteger(0)
     private val nextSnapshotSequence = AtomicLong(0)
     private val lastRegistrationSequence = AtomicLong(0)
@@ -265,7 +287,7 @@ open class ProbeRegistry(
         if (!unwatchableWarned.compareAndSet(false, true)) return
         log.log(
             System.Logger.Level.WARNING,
-            "otherlode: the definition attempt of a woven class could not be read from its thread's stack; " +
+            "otherlode: the definition attempt of a class in scope could not be read from its thread's stack; " +
                 "such classes are never reported as failed to load",
         )
     }
@@ -310,11 +332,44 @@ open class ProbeRegistry(
     }
 
     /**
-     * Records a class the agent matched and found nothing in to probe. It is local only and never
-     * reaches the wire.
+     * Records a class the agent matched and found nothing in to probe, so the sweep never reports it
+     * as unreported. With [classReferences] set, the class also goes out on the manifest with those
+     * references, and a registry that confirms definitions holds it until the class is confirmed defined
+     * in [confirmFrom]. A later call for the same name adds the references it lacks. Names that arrive
+     * after a manifest chunk carried the class go out in a later [NothingToProbeClass] that carries only
+     * names not yet sent.
      */
-    fun recordNothingToProbe(className: String) {
+    fun recordNothingToProbe(
+        className: String,
+        classLoader: ClassLoader? = null,
+        classReferences: List<String>? = null,
+    ) {
         if (nothingToProbeClassNames.add(className)) inScopeClasses.incrementAndGet()
+        if (classReferences == null) return
+        val attempt = if (confirmsDefinitions) captureAttempt() else null
+        val unwatchable = confirmsDefinitions && inTransform.get() && attempt == null
+        if (unwatchable) warnUnwatchableOnce()
+        var created = false
+        val entry =
+            nothingToProbeByName.computeIfAbsent(className) {
+                created = true
+                NothingToProbeEntry(
+                    className,
+                    weakClassLoaderRef(classLoader),
+                    classReferences,
+                    attempt,
+                    unwatchable,
+                    lastRegistrationSequence.incrementAndGet(),
+                )
+            }
+        if (created) return
+        synchronized(entry) {
+            val added = classReferences.filter { it !in entry.sent && it !in entry.pending }.distinct()
+            if (added.isNotEmpty()) entry.pending = entry.pending + added
+        }
+        if (confirmsDefinitions && !entry.watch.isConfirmed) {
+            entry.watch.startAttempt(attempt, unwatchable) { lastRegistrationSequence.incrementAndGet() }
+        }
     }
 
     /**
@@ -399,8 +454,27 @@ open class ProbeRegistry(
             recordFailed(entry.className)
             if (entry.watch.markReported()) newlyWithheld += entry.className
         }
+        confirmNothingToProbe(loadedClassNames, registeredUpTo)
         dropSupersededFailures()
         return newlyWithheld
+    }
+
+    private fun confirmNothingToProbe(
+        loadedClassNames: Set<String>,
+        registeredUpTo: Long,
+    ) {
+        for (entry in nothingToProbeByName.values) {
+            if (entry.watch.sequence > registeredUpTo || entry.watch.isConfirmed) continue
+            val loaderCollected = entry.classLoaderRef != null && entry.classLoaderRef.get() == null
+            val defined = entry.className in loadedClassNames || loaderCollected
+            if (entry.watch.reconcile(defined, registeredUpTo, ::attemptEnded) != DefinitionWatch.Verdict.WITHHELD) continue
+            if (entry.watch.markReported()) {
+                log.log(
+                    Level.WARNING,
+                    "otherlode: ${entry.className} had nothing to probe and the JVM never defined it; its references are withheld for good",
+                )
+            }
+        }
     }
 
     private fun dropSupersededFailures() {
@@ -411,16 +485,26 @@ open class ProbeRegistry(
     }
 
     /**
-     * How many registered classes are neither confirmed defined nor withheld for good. Zero when the
-     * registry does not confirm definitions.
+     * How many classes, with probes or with nothing to probe, are neither confirmed defined nor withheld
+     * for good. Zero when the registry does not confirm definitions.
      */
     fun unconfirmedClassCount(): Int =
-        if (!confirmsDefinitions) 0 else entriesByKey.values.count { !it.watch.isWithheld && !isConfirmed(it) }
+        if (!confirmsDefinitions) {
+            0
+        } else {
+            entriesByKey.values.count { !it.watch.isWithheld && !isConfirmed(it) } +
+                nothingToProbeByName.values.count { !it.watch.isWithheld && !it.watch.isConfirmed }
+        }
 
     /**
-     * How many registered classes were never confirmed defined and are withheld for good.
+     * How many classes with probes were never confirmed defined and are withheld for good.
      */
     fun withheldForGoodClassCount(): Int = entriesByKey.values.count { it.watch.isWithheld && !isConfirmed(it) }
+
+    /**
+     * How many classes with nothing to probe were never confirmed defined and are withheld for good.
+     */
+    fun withheldNothingToProbeClassCount(): Int = nothingToProbeByName.values.count { it.watch.isWithheld && !it.watch.isConfirmed }
 
     /**
      * Records a class the agent matched but could not instrument, so it reaches the wire as a skipped
@@ -579,6 +663,10 @@ open class ProbeRegistry(
                 FailedClass(className, entry.withheldAt)
             }
         recordInitializationFailures()
+        val nothingToProbe =
+            nothingToProbeByName.values.mapNotNull { entry ->
+                if (confirmsDefinitions && !entry.watch.isConfirmed) null else nothingToProbeClassOf(entry)
+            }
         return ProbeManifest(
             resource,
             locations,
@@ -587,6 +675,7 @@ open class ProbeRegistry(
             unreportedClasses = unreported,
             classReferences = classReferences,
             failedClasses = failed,
+            nothingToProbeClasses = nothingToProbe,
             classesFailedToInitialize =
                 initializationFailures.map { (key, entry) -> ClassFailedToInitialize(key.first, key.second, entry.observedAt) },
         )
@@ -677,6 +766,17 @@ open class ProbeRegistry(
             data.kotlinKind,
         )
 
+    private fun nothingToProbeClassOf(entry: NothingToProbeEntry): NothingToProbeClass? =
+        synchronized(entry) {
+            if (entry.oversize ||
+                (entry.delivered && entry.pending.isEmpty())
+            ) {
+                null
+            } else {
+                NothingToProbeClass(entry.className, entry.pending)
+            }
+        }
+
     private fun classReferencesOf(
         entry: ClassEntry,
         data: ManifestData,
@@ -728,6 +828,8 @@ open class ProbeRegistry(
             var stagedFailed = mutableListOf<Any>()
             var initializationFailed = mutableListOf<ClassFailedToInitialize>()
             var stagedInitializationFailed = mutableListOf<Any>()
+            var nothingToProbe = mutableListOf<NothingToProbeClass>()
+            var stagedNothingToProbe = mutableListOf<Any>()
 
             var chunkWeight = 0
             var encoded = frame
@@ -749,12 +851,14 @@ open class ProbeRegistry(
                             classReferences = classReferences,
                             failedClasses = failed,
                             classesFailedToInitialize = initializationFailed,
+                            nothingToProbeClasses = nothingToProbe,
                         ),
                         stagedEntries,
                         stagedSkipped,
                         stagedUnreported,
                         stagedFailed,
                         stagedInitializationFailed,
+                        stagedNothingToProbe,
                         weight = encoded,
                     )
                 locations = mutableListOf()
@@ -769,6 +873,8 @@ open class ProbeRegistry(
                 stagedFailed = mutableListOf()
                 initializationFailed = mutableListOf()
                 stagedInitializationFailed = mutableListOf()
+                nothingToProbe = mutableListOf()
+                stagedNothingToProbe = mutableListOf()
                 chunkWeight = 0
                 encoded = frame
                 return chunk
@@ -799,6 +905,30 @@ open class ProbeRegistry(
                 classReferencesOf(entry, data)?.let { classReferences += it }
                 chunkWeight += weight
                 encoded += classWeight
+            }
+            for (entry in nothingToProbeByName.values) {
+                if (confirmsDefinitions && !entry.watch.isConfirmed) continue
+                var staged = nothingToProbeClassOf(entry) ?: continue
+                var nothingToProbeWeight = ProtoPayloadCodec.entryWeight(staged)
+                if (kind.exceededBound(frame + nothingToProbeWeight) != null) {
+                    recordNothingToProbeOversize(entry)
+                    continue
+                }
+                var elements = 1 + staged.referencedClasses.size
+                if (full(elements, nothingToProbeWeight)) {
+                    yield(takeChunk())
+                    staged = nothingToProbeClassOf(entry) ?: continue
+                    nothingToProbeWeight = ProtoPayloadCodec.entryWeight(staged)
+                    if (kind.exceededBound(frame + nothingToProbeWeight) != null) {
+                        recordNothingToProbeOversize(entry)
+                        continue
+                    }
+                    elements = 1 + staged.referencedClasses.size
+                }
+                stagedNothingToProbe += entry to staged.referencedClasses
+                nothingToProbe += staged
+                chunkWeight += elements
+                encoded += nothingToProbeWeight
             }
             for ((className, entry) in skippedByClassName) {
                 if (entry.manifestIncluded) continue
@@ -884,6 +1014,28 @@ open class ProbeRegistry(
         return oversize
     }
 
+    private fun recordNothingToProbeOversize(entry: NothingToProbeEntry) {
+        val (first, delivered) =
+            synchronized(entry) {
+                val already = entry.oversize
+                entry.oversize = true
+                !already to entry.delivered
+            }
+        if (!delivered) {
+            skippedByClassName.computeIfAbsent(entry.className) { SkippedEntry(OVERSIZE_REASON, System.currentTimeMillis(), true) }
+        }
+        if (!first) return
+        val detail =
+            if (delivered) {
+                "its references sent so far were reported, but its later references exceed the ingest limits on encoded bytes " +
+                    "or elements, so its later references are not reported"
+            } else {
+                "its manifest entries alone exceed the ingest limits on encoded bytes or elements, so its references are not reported"
+            }
+        val prefix = if (delivered) "otherlode: ${entry.className}: " else "otherlode: ${entry.className} is reported as skipped: "
+        log.log(Level.WARNING, prefix + detail)
+    }
+
     private fun recordOversize(entry: ClassEntry) {
         skippedByClassName.computeIfAbsent(entry.className) { SkippedEntry(OVERSIZE_REASON, System.currentTimeMillis()) }
         if (!entry.oversizeLogged) {
@@ -902,7 +1054,11 @@ open class ProbeRegistry(
      * delivered.
      */
     fun advanceManifestBaseline(snapshot: ManifestSnapshot) {
-        if (snapshot.stagedEntries.isNotEmpty()) manifestConfirmed = true
+        if (snapshot.stagedEntries.isNotEmpty() || snapshot.stagedNothingToProbe.isNotEmpty() ||
+            snapshot.stagedSkipped.any { (it as SkippedEntry).forNothingToProbe }
+        ) {
+            manifestConfirmed = true
+        }
         for (entry in snapshot.stagedEntries) {
             (entry as ClassEntry).manifestIncluded = true
             entry.manifestData = null
@@ -912,12 +1068,22 @@ open class ProbeRegistry(
         for (entry in snapshot.stagedUnreported) (entry as UnreportedEntry).manifestIncluded = true
         for (entry in snapshot.stagedFailed) (entry as FailedEntry).manifestIncluded = true
         for (entry in snapshot.stagedInitializationFailures) (entry as InitializationFailureEntry).manifestIncluded = true
+        for (staged in snapshot.stagedNothingToProbe) {
+            val (entry, names) = staged as Pair<*, *>
+            entry as NothingToProbeEntry
+            val sentNames = (names as List<*>).filterIsInstance<String>()
+            synchronized(entry) {
+                entry.delivered = true
+                entry.sent += sentNames
+                entry.pending = entry.pending.filter { it !in sentNames }
+            }
+        }
     }
 
     /**
      * True once [advanceManifestBaseline] has recorded a manifest that held at least one class,
-     * including a class too large to send that travelled as a skipped record. It never goes back to
-     * false.
+     * including a class with nothing to probe and a class too large to send that travelled as a
+     * skipped record. It never goes back to false.
      */
     @Volatile
     var manifestConfirmed: Boolean = false

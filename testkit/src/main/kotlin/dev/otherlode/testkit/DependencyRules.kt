@@ -54,6 +54,7 @@ internal data class InstanceDependencyView(
     val instanceId: String,
     val referencesRecorded: Boolean,
     val baselineComplete: Boolean,
+    val unprobedReferencesRecorded: Boolean = true,
     val dependencies: List<DependencyView> = emptyList(),
     val loadedClassesTotal: Map<Int, Long> = emptyMap(),
     val externalClasses: Map<String, ExternalClassView> = emptyMap(),
@@ -186,7 +187,7 @@ internal fun computeDependencyReport(
                             DependencyUsage.WITHOUT_EVIDENCE
                         }
 
-                        !judging.all { it.baselineComplete } -> {
+                        !judging.all { it.baselineComplete && it.unprobedReferencesRecorded } -> {
                             DependencyUsage.NO_LIVE_REFERENCE
                         }
 

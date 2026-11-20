@@ -20,7 +20,7 @@ This page covers the whole class. For what the agent records inside a class that
 | Failed to load | The agent wove the class and the JVM never defined it. | A `WARNING` log line, `failedToLoad()`, and the manifest. |
 | Failed to initialise | The JVM defined the class and either its static initialiser threw or the JVM's verifier rejected it, so the class can never run in that JVM. | The manifest, and `failedToInitialize()`. |
 | Never loaded | A complete static baseline declared the class and no manifest ever mentioned it. | `neverLoaded()`, and Otherlode's class findings. |
-| Nothing to probe | The class loaded and has no method, optional parameter or static initialiser the agent probes. | Nothing, except in the static baseline's unprobed list. |
+| Nothing to probe | The class loaded and has no method, optional parameter or static initialiser the agent probes. | The manifest, which names the class and the classes it references, and the static baseline's unprobed list. |
 | Left out | The class is synthetic or a coroutine continuation class, or a framework generated it at runtime. | Nothing. |
 
 A class holds at most one of never loaded, never initialised and never instantiated. It holds the first that applies, in that order. Otherlode judges these findings, and the agent sends the facts they rest on.
@@ -29,7 +29,7 @@ A class holds at most one of never loaded, never initialised and never instantia
 
 When a class in scope loads, the agent weaves probes into it and registers it. The class appears in the manifest with one entry per probe, and its delta batches carry the probe counts. The agent holds a class's entries back until it has evidence the JVM defined the class. See [Failed to load](#failed-to-load).
 
-A class has nothing to probe when it has no concrete method the agent probes (see [methods and branches](methods-and-branches)), no optional parameter, and no static initialiser of its own. A marker interface and an interface that holds only constants are typical. The live tier sends nothing about such a class. Only the static baseline's unprobed list and the class listing name it. A testkit query for one of its methods throws `UnknownProbeException`, and `neverLoaded()` does not list it.
+A class has nothing to probe when it has no concrete method the agent probes (see [methods and branches](methods-and-branches)), no optional parameter, and no static initialiser of its own. A marker interface and an interface that holds only constants are typical. Once the JVM has defined such a class, the agent sends its name and the classes it references in the manifest. If the same class name loads again with references the agent has not sent, it sends the references it knows once it knows them, and a later entry for the class carries only names not yet sent. That list carries the references that sit outside any probe, such as the supertypes of a repository interface or an annotation on an abstract method. The class has no probes, so the agent counts nothing else about it. A class the JVM never defined is not sent. The static baseline's unprobed list and the class listing name it too. A testkit query for one of its methods throws `UnknownProbeException`, and `neverLoaded()` does not list it.
 
 ## Never initialised and never instantiated
 
@@ -124,10 +124,10 @@ otherlode: 2 classes were woven and registered but never confirmed defined
 If the agent cannot read the stack that shows when a definition attempt started and ended, it logs the line below once. The agent never reports a class it cannot watch this way as failed to load.
 
 ```text
-otherlode: the definition attempt of a woven class could not be read from its thread's stack; such classes are never reported as failed to load
+otherlode: the definition attempt of a class in scope could not be read from its thread's stack; such classes are never reported as failed to load
 ```
 
-A class that failed to load is a deployment to fix, never dead code, even where a complete baseline declared it. If some instance loaded the class, the class is loaded, whatever another instance says. `failedToLoad()` lists the classes some manifest named as failed to load and no manifest named as probed, skipped or unreported, and `neverLoaded()` leaves them out. `unreachedClusters()` lists none of their methods as a root or member, and their methods still count as callers.
+A class that failed to load is a deployment to fix, never dead code, even where a complete baseline declared it. If some instance loaded the class, the class is loaded, whatever another instance says. `failedToLoad()` lists the classes some manifest named as failed to load and no manifest named as probed, skipped, unreported or with nothing to probe, and `neverLoaded()` leaves them out. `unreachedClusters()` lists none of their methods as a root or member, and their methods still count as callers.
 
 ## Failed to initialise
 
@@ -137,7 +137,7 @@ The agent puts two more probes beside the entry probe of each static initialiser
 
 The first time the throwing probe counts, the agent names the class in the manifest's `classes_failed_to_initialize`, with the reason `STATIC_INITIALIZER_THREW` and the time. It sends the name once per class. The manifest carries the two probes with the class's other probes, so their counts arrive in the delta batches. See [what the agent sends](data-sent).
 
-A class that failed to initialise is a deployment to fix, never dead code. If some instance ran the class's initialiser to the end, the class is initialised, whatever another instance says. An initialiser that has entered and neither returned nor thrown is still running. The agent names nothing for it and sends the counts as they are. The testkit's `failedToInitialize()` lists each class that failed to initialise in some instance and initialised in none, and each class that extends or implements a type whose failure keeps it from initialising. It lists only classes a manifest named as probed, skipped or unreported. See [the testkit API](testkit-api#classes-that-failed-to-initialise).
+A class that failed to initialise is a deployment to fix, never dead code. If some instance ran the class's initialiser to the end, the class is initialised, whatever another instance says. An initialiser that has entered and neither returned nor thrown is still running. The agent names nothing for it and sends the counts as they are. The testkit's `failedToInitialize()` lists each class that failed to initialise in some instance and initialised in none, and each class that extends or implements a type whose failure keeps it from initialising. It lists only classes a manifest named as probed, skipped, unreported or with nothing to probe. See [the testkit API](testkit-api#classes-that-failed-to-initialise).
 
 ### Rejected by the verifier
 
@@ -285,13 +285,15 @@ Every message starts with `otherlode:`. In the JVM's default format, the logger 
 | `WARNING` | `<class> cannot be defined: its supertype <type> could not be read from its loader, so it is not instrumented` | The class is skipped. |
 | `WARNING` | `the class loader <loader> cannot see dev.otherlode.bootstrap, so the agent does not instrument the classes it defines; ...` | Every class of the loader is skipped. The agent logs the line once per loader. |
 | `WARNING` | `instrumentation failed for <class>, class will run uninstrumented` | The class is skipped, and the stack trace follows. |
-| `WARNING` | `<class> is reported as skipped: its manifest entries alone exceed the ingest limits ...` | A loaded class's manifest entries are too large to send, so the agent reports it as skipped and does not send its hits. |
+| `WARNING` | `<class> is reported as skipped: its manifest entries alone exceed the ingest limits ...` | A loaded class's manifest entries are too large to send, so the agent reports it as skipped. A class with probes sends no hits. A class with nothing to probe sends no references. |
 | `INFO` | `<n> loaded classes reached no transformer and are reported as unreported rather than instrumented; ...` | The first sweep found classes no transformer saw. |
 | `WARNING` | `<class> was woven and registered but the JVM never defined it; its probes are withheld for good` | The class failed to load. |
-| `WARNING` | `<n> classes were woven and registered but never confirmed defined` | The shutdown total of classes that failed to load. |
+| `WARNING` | `<class> had nothing to probe and the JVM never defined it; its references are withheld for good` | A class with nothing to probe failed to load, so the agent does not send its references. |
+| `WARNING` | `<n> classes were woven and registered but never confirmed defined` | The shutdown total of classes with probes that failed to load. |
+| `WARNING` | `<n> classes had nothing to probe and were never confirmed defined` | The shutdown total of classes with nothing to probe that failed to load. |
 | `WARNING` | `<class> declared <n> endpoints while being woven but the JVM never defined it; its endpoints are withheld for good` | A JAX-RS resource class failed to load, and the agent leaves its routes out. |
 | `WARNING` | `<n> classes declared endpoints while being woven but were never confirmed defined` | The shutdown total of such resource classes. |
-| `WARNING` | `the definition attempt of a woven class could not be read from its thread's stack; ...` | Some classes cannot be reported as failed to load. |
+| `WARNING` | `the definition attempt of a class in scope could not be read from its thread's stack; ...` | Some classes cannot be reported as failed to load. |
 | `WARNING` | `classes the JVM's verifier rejects will not be named on this JVM, so a run's zero counts say nothing about them: <reason>` | The hook on `VerifyError` did not install. |
 | `WARNING` | `reading the verifier's rejections failed, so this run's zero counts are no longer evidence` | Reading what the hook collected failed on one flush. The run counts one unplaced failure and makes no claim from a zero count. |
 | `WARNING` | `<class> registered dynamically but was not in the static baseline computed at startup ...` | The static scan has a blind spot in this deployment. |

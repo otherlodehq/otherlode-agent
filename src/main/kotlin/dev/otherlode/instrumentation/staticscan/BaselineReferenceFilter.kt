@@ -76,6 +76,7 @@ class BaselineReferenceFilter(
                         referencedClasses = keep(declared.referencedClasses),
                     )
                 },
+            unprobedClasses = result.unprobedClasses.map { it.copy(referencedClasses = keep(it.referencedClasses)) },
             ownClassNames = emptySet(),
             flatJarClassNames = emptySet(),
             externalClasses = mappings,

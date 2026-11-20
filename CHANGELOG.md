@@ -18,6 +18,7 @@ the section that the release tooling reads.
 
 ### Fixed
 
+- **A dependency that only an interface with nothing to probe references read unreferenced.** `spring-data-jpa`, for example, was referenced only through a Spring Data repository interface, which has no method to probe, so the agent dropped its references. The agent now sends the name and references of each loaded class with nothing to probe in the manifest, and the references of the static baseline's unprobed classes with their mappings. The testkit counts both. Because older agents send neither, the testkit reads `NO_LIVE_REFERENCE`, and its split queries throw, for a complete baseline that does not say it recorded the references of classes with nothing to probe.
 - **A startup listing that fails before it starts.** An error while the agent set up its dependency listing left the listing neither finished nor failed, so dependency counting stayed off and nothing said why. The agent now marks the listing failed and logs `otherlode: the startup dependency listing failed; no dependencies will be reported` as a `WARNING`.
 
 ## [0.1.0] - 2026-11-13

@@ -1121,9 +1121,10 @@ message ClassReferences {
 }
 
 // A loaded class the agent has nothing to probe in, such as an interface with only abstract
-// methods, with its references under the listing rule of ClassReferences. Send-once per class
-// name, sent only once the class is confirmed defined. It carries no class id, and its references
-// are not in class_references.
+// methods, with its references under the listing rule of ClassReferences. Sent only once the class
+// is confirmed defined. A later entry for the same class name carries only references not yet
+// sent, and a consumer keeps the union. It carries no class id, and its references are not in
+// class_references.
 message NothingToProbeClass {
   string class_name = 1;
   repeated string referenced_classes = 2;

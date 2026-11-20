@@ -72,6 +72,7 @@ class BaselineMappingEndToEndTest {
                         ),
                     ),
                 unreadableClasses = emptyList(),
+                unprobedReferencesRecorded = true,
             )
 
         val filtered = BaselineReferenceFilter(dependencies, externalClasses).filter(scan)

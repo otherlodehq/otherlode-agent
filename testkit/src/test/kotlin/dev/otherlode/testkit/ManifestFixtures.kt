@@ -8,6 +8,7 @@ import dev.otherlode.export.DisabledEndpointModule
 import dev.otherlode.export.EndpointLocation
 import dev.otherlode.export.ExternalClass
 import dev.otherlode.export.FailedClass
+import dev.otherlode.export.NothingToProbeClass
 import dev.otherlode.export.ProbeLocation
 import dev.otherlode.export.ProbeManifest
 import dev.otherlode.export.ResourceAttributes
@@ -36,6 +37,7 @@ fun watchedManifest(
     unplacedVerificationFailures: Long = 0,
     verifierRejectionsWatched: Boolean = true,
     starting: Boolean = false,
+    nothingToProbeClasses: List<NothingToProbeClass> = emptyList(),
 ) = ProbeManifest(
     resource,
     probes,
@@ -56,6 +58,7 @@ fun watchedManifest(
     unplacedVerificationFailures,
     verifierRejectionsWatched,
     starting = starting,
+    nothingToProbeClasses = nothingToProbeClasses,
 )
 
 fun watchedVerifier() = VerifierRejectionWatch(watched = true, drainMessages = { emptyArray() }, takeOverflow = { 0L })
