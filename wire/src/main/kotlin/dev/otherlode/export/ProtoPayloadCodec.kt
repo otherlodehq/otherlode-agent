@@ -210,8 +210,8 @@ object ProtoPayloadCodec {
 
     fun entryWeight(report: SbomReport): PayloadWeight = entry(ProtoProbeManifest.SBOM_FIELD_NUMBER, toProto(report))
 
-    fun entryWeight(unprobed: NothingToProbeClass): PayloadWeight =
-        entry(ProtoProbeManifest.NOTHING_TO_PROBE_CLASSES_FIELD_NUMBER, toProto(unprobed))
+    fun entryWeight(nothingToProbe: NothingToProbeClass): PayloadWeight =
+        entry(ProtoProbeManifest.NOTHING_TO_PROBE_CLASSES_FIELD_NUMBER, toProto(nothingToProbe))
 
     fun entryWeight(declared: DeclaredClass): PayloadWeight = entry(ProtoStaticBaseline.DECLARED_CLASSES_FIELD_NUMBER, toProto(declared))
 

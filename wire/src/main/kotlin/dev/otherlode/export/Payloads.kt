@@ -677,7 +677,7 @@ data class NothingToProbeClass(
  *
  * One scan can arrive as several chunks. Each chunk of a scan carries the same [resource] and
  * [scannedAt], and [chunkIndex] (0-based) and [chunkCount] say which part this is and how many to
- * expect. [externalClasses] maps class names this chunk's declared classes reference to their
+ * expect. [externalClasses] maps class names this chunk's declared and unprobed classes reference to their
  * dependency, or to absent, in the chunk of the first class that references each name. A referenced
  * name with no mapping has no entry. [includeRules] is null when the sender did not say.
  * [unprobedReferencesRecorded] is true when each unprobed class carries its references and their

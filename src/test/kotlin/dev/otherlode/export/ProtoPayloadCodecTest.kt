@@ -3816,7 +3816,7 @@ class ProtoPayloadCodecTest {
     }
 
     @Test
-    fun `a manifest and a baseline that leave the new fields unset encode as before`() {
+    fun `a manifest and a baseline that leave the nothing-to-probe fields unset encode as before`() {
         val manifest = ProbeManifest(resource = sbomResource, probes = emptyList())
         val baseline =
             StaticBaseline(sbomResource, emptyList(), unprobedClasses = listOf(UnprobedClass("com.acme.Marker", "r")), scannedAt = 1L)
@@ -3824,8 +3824,23 @@ class ProtoPayloadCodecTest {
         val manifestWire = ProtoProbeManifest.parseFrom(ProtoPayloadCodec.encode(manifest))
         val baselineWire = ProtoStaticBaseline.parseFrom(ProtoPayloadCodec.encode(baseline))
 
-        assertEquals(0, manifestWire.nothingToProbeClassesCount)
-        assertTrue(!baselineWire.unprobedReferencesRecorded)
+        assertEquals(
+            manifestWire
+                .toBuilder()
+                .clearNothingToProbeClasses()
+                .build()
+                .toByteString(),
+            ProtoPayloadCodec.encode(manifest).let { ByteString.copyFrom(it) },
+        )
+        assertEquals(
+            baselineWire
+                .toBuilder()
+                .clearUnprobedReferencesRecorded()
+                .build()
+                .toByteString(),
+            ProtoPayloadCodec.encode(baseline).let { ByteString.copyFrom(it) },
+        )
+        assertFalse(baselineWire.unprobedReferencesRecorded)
         assertEquals(
             ProtoUnprobedClass
                 .newBuilder()
