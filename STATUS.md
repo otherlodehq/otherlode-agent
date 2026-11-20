@@ -90,8 +90,13 @@ unreferenced on PetClinic. In order, each through the review loop:
    collector `b97e9de`, server `bd40595`.
 3. The server stores and judges them (its STATUS), before the agent
    sends, since server master deploys on push and would otherwise
-   judge a new run while ignoring its new data.
+   judge a new run while ignoring its new data. Landed: server
+   `2422d70`.
 4. The agent sends both and the flag; the testkit decodes the list.
+   Landed in `0d85d8e6`. A later entry for a name carries only
+   references not yet sent, confirmation is per name, and a class too
+   large to send goes out as an oversize skipped record. Its proto
+   comment changed, so both bindings take one more bump.
 5. A PetClinic rerun shows `spring-data-jpa` as Used; both changelogs'
    0.1.1 sections gain the entry.
 
