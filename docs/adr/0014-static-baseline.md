@@ -33,3 +33,7 @@ Amended 2026-10-31, after the search-order change: the scan walks the classpath 
 
 Amended 2026-11-01, from the second pre-release review: an unpacked Spring Boot application or WAR, a directory the walker reports as an exploded application, was read as a plain directory, so its own classes were named `BOOT-INF.classes.com.acme.Foo`, fell outside the include rules, and none was declared. The scan reads such a root as `JarLauncher` does: `BOOT-INF/classes/` and `WEB-INF/classes/` are class roots of their own, searched after every flat root as in a packed jar, the root's other classes stay its own, and its library folders are not opened, as nested library jars are not. Its names match the class listing's for the application's own classes.
 
+
+## Amended on 2026-11-20: the unprobed bucket carries references
+
+Each unprobed class carries its class-level references, and the chunk carries their mappings (ADR 0030, amended the same day). The baseline sets `unprobed_references_recorded`, so a collector can tell a baseline that recorded them from one sent before they existed.

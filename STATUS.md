@@ -76,6 +76,22 @@ application that cannot ship the file, and SPDX or CycloneDX XML.
   for any JVM killed before its first flush. A test session produces one
   only when a JVM dies between its baseline and its first manifest.
 
+### References from a class with nothing to probe (ADR 0030, amended 2026-11-20)
+
+Decided with Luke on 2026-11-20, and in 0.1.1: Luke cuts 0.1.1 only once
+it lands. A class the agent has nothing to probe in, such as a Spring
+Data repository interface, sent no references, so `spring-data-jpa` read
+unreferenced on PetClinic. In order, each through the review loop:
+
+1. The proto: a `NothingToProbeClass` list on the manifest,
+   `UnprobedClass.referenced_classes` and
+   `StaticBaseline.unprobed_references_recorded`, nothing sent.
+2. Collector and server bindings.
+3. The agent sends both and the flag; the testkit decodes the list.
+4. The server stores and judges them (its STATUS).
+5. A PetClinic rerun shows `spring-data-jpa` as Used; both changelogs'
+   0.1.1 sections gain the entry.
+
 ### Tooling: code principles and a refactoring playbook
 
 From the comparison with pstack's poteto-mode (`cursor/plugins`, `190d287`).

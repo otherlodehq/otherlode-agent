@@ -193,3 +193,19 @@ Found in the class listing's review (ADR 0070). The startup listing resolved a l
 ## Amended on 2026-11-18 by ADR 0094: the build's graph, when the application carries an SBOM
 
 Direct and transitive dependencies still look the same on the classpath. When the application carries a CycloneDX SBOM, the agent sends its graph and each dependency's match with it, and the server works out the paths through which the build brought a dependency in. A dependency's identity does not change.
+
+## Amended on 2026-11-20: a class with nothing to probe sends its references
+
+A rerun of Spring PetClinic found `spring-data-jpa` read unreferenced while `OwnerRepository` and `PetTypeRepository` extend its `JpaRepository`. A repository interface has only abstract methods, so the agent has nothing to probe in it. Both tiers computed its references and then dropped them, so no reference from it reached the collector and the dependency read unreferenced. That is a false claim, and any Spring Data application makes it. Agreed with Luke.
+
+- **The live tier reports each loaded class it has nothing to probe in**, by name, with its class-level references, in a send-once `NothingToProbeClass` list on the manifest. It goes out only once the class is confirmed defined, as a registered class does, and the manifest carries the `ExternalClass` mappings its references need. A reference is what this record already defines: supertypes, the generic signature, abstract-method signatures and runtime-visible annotations, those on abstract methods included.
+- **The static baseline's unprobed classes carry their references** in `UnprobedClass.referenced_classes`, and the chunk carries their mappings, as ADR 0083 has for declared classes. A baseline sets `StaticBaseline.unprobed_references_recorded` to say so.
+- **A reference from such a class is a class-level reference**: live when the class loaded and did not fail to initialise, and otherwise a reference from never-loaded code.
+- **A run whose complete baseline does not say it recorded unprobed references backs neither unreferenced nor unreached.** An agent before this change reports neither the class nor its references, so either status could be false. Such a run reads `no live reference`, which is true either way. Used still stands, since it rests on a reference the run did report.
+- A class whose bytes cannot be read keeps its path: the sweep reports it as unreported, with no references, since none can be computed (ADR 0027).
+
+Rejected:
+
+- **Give such a class a class id and send `ClassReferences`.** `ClassReferences` carries no class name, and a collector drops a class id that no probe names, so both rules would change for a class that has nothing else to say.
+- **Report such a class as unreported.** That list means a class no transformer saw, and the class would raise that blind-spot count.
+- **Send unprobed classes as declared classes with no methods.** The report's class counts would change, the Unclassified page would empty, and the class's references would read as coming from never-loaded code even when it loaded.
