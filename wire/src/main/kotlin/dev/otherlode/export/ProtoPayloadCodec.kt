@@ -38,6 +38,7 @@ import dev.otherlode.proto.IncludeRules as ProtoIncludeRules
 import dev.otherlode.proto.InitializationFailure as ProtoInitializationFailure
 import dev.otherlode.proto.KotlinKind as ProtoKotlinKind
 import dev.otherlode.proto.LineRange as ProtoLineRange
+import dev.otherlode.proto.NothingToProbeClass as ProtoNothingToProbeClass
 import dev.otherlode.proto.OutsideCaller as ProtoOutsideCaller
 import dev.otherlode.proto.OutsideCallerKind as ProtoOutsideCallerKind
 import dev.otherlode.proto.ProbeDelta as ProtoProbeDelta
@@ -209,6 +210,9 @@ object ProtoPayloadCodec {
 
     fun entryWeight(report: SbomReport): PayloadWeight = entry(ProtoProbeManifest.SBOM_FIELD_NUMBER, toProto(report))
 
+    fun entryWeight(unprobed: NothingToProbeClass): PayloadWeight =
+        entry(ProtoProbeManifest.NOTHING_TO_PROBE_CLASSES_FIELD_NUMBER, toProto(unprobed))
+
     fun entryWeight(declared: DeclaredClass): PayloadWeight = entry(ProtoStaticBaseline.DECLARED_CLASSES_FIELD_NUMBER, toProto(declared))
 
     fun entryWeight(unreadable: UnreadableClass): PayloadWeight =
@@ -352,6 +356,7 @@ object ProtoPayloadCodec {
                 .setClassListingBlind(manifest.classListingBlind)
                 .setStarting(manifest.starting)
         manifest.sbom?.let { builder.sbom = toProto(it) }
+        builder.addAllNothingToProbeClasses(manifest.nothingToProbeClasses.map { toProto(it) })
         return builder.build()
     }
 
@@ -379,6 +384,7 @@ object ProtoPayloadCodec {
             classListingBlind = manifest.classListingBlind,
             starting = manifest.starting,
             sbom = if (manifest.hasSbom()) fromProto(manifest.sbom) else null,
+            nothingToProbeClasses = manifest.nothingToProbeClassesList.map { fromProto(it) },
         )
 
     private fun toProto(unreportedClass: UnreportedClass): ProtoUnreportedClass =
@@ -929,6 +935,7 @@ object ProtoPayloadCodec {
             .setChunkCount(baseline.chunkCount)
             .addAllExternalClasses(baseline.externalClasses.map { toProto(it) })
             .apply { baseline.includeRules?.let { includeRules = toProto(it) } }
+            .setUnprobedReferencesRecorded(baseline.unprobedReferencesRecorded)
             .build()
 
     private fun fromProto(baseline: ProtoStaticBaseline): StaticBaseline =
@@ -942,6 +949,7 @@ object ProtoPayloadCodec {
             chunkCount = baseline.chunkCount,
             externalClasses = baseline.externalClassesList.map { fromProto(it) },
             includeRules = if (baseline.hasIncludeRules()) fromProto(baseline.includeRules) else null,
+            unprobedReferencesRecorded = baseline.unprobedReferencesRecorded,
         )
 
     private fun toProto(rules: IncludeRules): ProtoIncludeRules =
@@ -983,13 +991,25 @@ object ProtoPayloadCodec {
             .newBuilder()
             .setClassName(unprobedClass.className)
             .setReason(unprobedClass.reason)
+            .addAllReferencedClasses(unprobedClass.referencedClasses)
             .build()
 
     private fun fromProto(unprobedClass: ProtoUnprobedClass): UnprobedClass =
         UnprobedClass(
             className = unprobedClass.className,
             reason = unprobedClass.reason,
+            referencedClasses = unprobedClass.referencedClassesList,
         )
+
+    private fun toProto(unprobed: NothingToProbeClass): ProtoNothingToProbeClass =
+        ProtoNothingToProbeClass
+            .newBuilder()
+            .setClassName(unprobed.className)
+            .addAllReferencedClasses(unprobed.referencedClasses)
+            .build()
+
+    private fun fromProto(unprobed: ProtoNothingToProbeClass): NothingToProbeClass =
+        NothingToProbeClass(className = unprobed.className, referencedClasses = unprobed.referencedClassesList)
 
     private fun toProto(declaredClass: DeclaredClass): ProtoDeclaredClass =
         ProtoDeclaredClass

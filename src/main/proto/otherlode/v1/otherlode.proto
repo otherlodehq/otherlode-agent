@@ -714,6 +714,8 @@ message ProbeManifest {
   // manifest carrying it is confirmed. No DependencyLocation of the run is sent before that, so a run
   // whose dependencies arrive with no SbomReport comes from an agent that does not read SBOMs.
   SbomReport sbom = 25;
+  // Loaded classes with nothing to probe, with their references. See NothingToProbeClass.
+  repeated NothingToProbeClass nothing_to_probe_classes = 26;
 }
 
 // Evidence that a framework's own routing loaded in this JVM: every class of one of the marker's
@@ -810,6 +812,9 @@ message UnreadableClass {
 message UnprobedClass {
   string class_name = 1;
   string reason = 2;
+  // The class's references, under the listing rule of ClassReferences. Set only by a sender that
+  // sets StaticBaseline.unprobed_references_recorded.
+  repeated string referenced_classes = 3;
 }
 
 // Sent once per process, independent of the reactive ProbeManifest: a load-independent inventory of
@@ -837,6 +842,10 @@ message StaticBaseline {
   // because the rules left it out, not because the build lacks it. Absent when the sender did not
   // say; a consumer then cannot tell which classes the rules left out.
   IncludeRules include_rules = 10;
+  // True when each UnprobedClass carries its referenced_classes, with their mappings in
+  // external_classes. False from a sender that does not record them, whose unprobed classes may
+  // reference dependencies the baseline does not show.
+  bool unprobed_references_recorded = 11;
 }
 
 // The include and exclude rules the agent applied: dotted package or class name prefixes, after
@@ -1108,6 +1117,15 @@ message DependencyDelta {
 // ProbeLocation.referenced_classes applies.
 message ClassReferences {
   int32 class_id = 1;
+  repeated string referenced_classes = 2;
+}
+
+// A loaded class the agent has nothing to probe in, such as an interface with only abstract
+// methods, with its references under the listing rule of ClassReferences. Send-once per class,
+// sent only once the class is confirmed defined. The class has no class id and is in no other
+// manifest list.
+message NothingToProbeClass {
+  string class_name = 1;
   repeated string referenced_classes = 2;
 }
 

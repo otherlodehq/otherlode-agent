@@ -564,6 +564,7 @@ enum class BodyKind {
  *
  * [starting] is true while the application's class loading has not settled.
  * [sbom] is the run's SBOM, set whole until a manifest carrying it is confirmed, and null otherwise.
+ * [nothingToProbeClasses] are loaded classes with no probe, each sent once with its references.
  * [verifierRejectionsWatched] is true when the run watches the JVM's `VerifyError`.
  * [frameworkMarkers] are frameworks whose routing loaded in this JVM. [classListingBlind] is true
  * when a class the include rules admit loaded that the run's class listing may not hold, such as one
@@ -593,6 +594,7 @@ data class ProbeManifest(
     val classListingBlind: Boolean = false,
     val starting: Boolean = false,
     val sbom: SbomReport? = null,
+    val nothingToProbeClasses: List<NothingToProbeClass> = emptyList(),
 )
 
 /**
@@ -657,6 +659,16 @@ data class UnreadableClass(
 data class UnprobedClass(
     val className: String,
     val reason: String,
+    val referencedClasses: List<String> = emptyList(),
+)
+
+/**
+ * A loaded class with no concrete method to put a probe in, with its references. It has no class id.
+ * The references follow the listing rule of [ProbeLocation.referencedClasses].
+ */
+data class NothingToProbeClass(
+    val className: String,
+    val referencedClasses: List<String>,
 )
 
 /**
@@ -668,6 +680,8 @@ data class UnprobedClass(
  * expect. [externalClasses] maps class names this chunk's declared classes reference to their
  * dependency, or to absent, in the chunk of the first class that references each name. A referenced
  * name with no mapping has no entry. [includeRules] is null when the sender did not say.
+ * [unprobedReferencesRecorded] is true when each unprobed class carries its references and their
+ * mappings, and false from a sender that does not record them.
  */
 data class StaticBaseline(
     val resource: ResourceAttributes,
@@ -679,6 +693,7 @@ data class StaticBaseline(
     val chunkCount: Int = 1,
     val externalClasses: List<ExternalClass> = emptyList(),
     val includeRules: IncludeRules? = null,
+    val unprobedReferencesRecorded: Boolean = false,
 )
 
 /**

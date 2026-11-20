@@ -46,6 +46,7 @@ import dev.otherlode.proto.SbomReport as ProtoSbomReport
 import dev.otherlode.proto.SbomScope as ProtoSbomScope
 import dev.otherlode.proto.SbomState as ProtoSbomState
 import dev.otherlode.proto.StaticBaseline as ProtoStaticBaseline
+import dev.otherlode.proto.UnprobedClass as ProtoUnprobedClass
 import dev.otherlode.proto.UnreadShape as ProtoUnreadShape
 
 class ProtoPayloadCodecTest {
@@ -3771,5 +3772,77 @@ class ProtoPayloadCodecTest {
 
         assertEquals(bare.elements + 1 + 2 + 2 + 1, weight.elements)
         assertTrue(weight.bytes > bare.bytes)
+    }
+
+    @Test
+    fun `a manifest's classes with nothing to probe round-trip with their references`() {
+        val manifest =
+            ProbeManifest(
+                resource = sbomResource,
+                probes = emptyList(),
+                nothingToProbeClasses =
+                    listOf(
+                        NothingToProbeClass("com.acme.OwnerRepository", listOf("org.springframework.data.jpa.repository.JpaRepository")),
+                        NothingToProbeClass("com.acme.Marker", emptyList()),
+                    ),
+            )
+
+        val wire = ProtoProbeManifest.parseFrom(ProtoPayloadCodec.encode(manifest))
+
+        assertEquals(listOf("com.acme.OwnerRepository", "com.acme.Marker"), wire.nothingToProbeClassesList.map { it.className })
+        assertEquals(manifest, ProtoPayloadCodec.decodeProbeManifest(ProtoPayloadCodec.encode(manifest)))
+    }
+
+    @Test
+    fun `a baseline's unprobed references and its recorded flag round-trip`() {
+        val baseline =
+            StaticBaseline(
+                resource = sbomResource,
+                declaredClasses = emptyList(),
+                unprobedClasses =
+                    listOf(
+                        UnprobedClass("com.acme.OwnerRepository", "no concrete methods to probe", listOf("org.acme.lib.Base")),
+                        UnprobedClass("com.acme.Marker", "no concrete methods to probe"),
+                    ),
+                scannedAt = 1L,
+                unprobedReferencesRecorded = true,
+            )
+
+        val wire = ProtoStaticBaseline.parseFrom(ProtoPayloadCodec.encode(baseline))
+
+        assertTrue(wire.unprobedReferencesRecorded)
+        assertEquals(listOf("org.acme.lib.Base"), wire.unprobedClassesList[0].referencedClassesList)
+        assertEquals(baseline, ProtoPayloadCodec.decodeStaticBaseline(ProtoPayloadCodec.encode(baseline)))
+    }
+
+    @Test
+    fun `a manifest and a baseline that leave the new fields unset encode as before`() {
+        val manifest = ProbeManifest(resource = sbomResource, probes = emptyList())
+        val baseline =
+            StaticBaseline(sbomResource, emptyList(), unprobedClasses = listOf(UnprobedClass("com.acme.Marker", "r")), scannedAt = 1L)
+
+        val manifestWire = ProtoProbeManifest.parseFrom(ProtoPayloadCodec.encode(manifest))
+        val baselineWire = ProtoStaticBaseline.parseFrom(ProtoPayloadCodec.encode(baseline))
+
+        assertEquals(0, manifestWire.nothingToProbeClassesCount)
+        assertTrue(!baselineWire.unprobedReferencesRecorded)
+        assertEquals(
+            ProtoUnprobedClass
+                .newBuilder()
+                .setClassName("com.acme.Marker")
+                .setReason("r")
+                .build()
+                .toByteString(),
+            baselineWire.unprobedClassesList.single().toByteString(),
+        )
+    }
+
+    @Test
+    fun `a class with nothing to probe weighs as one element per entry and one per reference`() {
+        val entry = NothingToProbeClass("com.acme.OwnerRepository", listOf("a.B", "c.D"))
+
+        val weight = ProtoPayloadCodec.entryWeight(entry)
+
+        assertEquals(3L, weight.elements)
     }
 }
