@@ -38,7 +38,7 @@ Each dependency carries a location for display:
 - For a nested jar, the entry path, such as `BOOT-INF/lib/jackson-databind-2.17.0.jar`.
 - For any other jar on disk, such as one discovered at load, its absolute path.
 
-A jar reached at two paths shows the first one in search order. The agent writes a leading home folder (the `user.home` system property) as `~`, so a jar in the Maven cache shows as `~/.m2/repository/...` and the path does not name the person running the agent. Only a whole leading folder matches: `/home/al` does not rewrite `/home/alice/x.jar`. When the path to the home folder goes through a symbolic link, the agent also writes `~` for a path under the home folder's real path, with every link followed.
+A jar reached at two paths shows the first one in search order. The agent writes a leading home folder (the `user.home` system property) as `~`, so a jar in the Maven cache shows as `~/.m2/repository/...` and the path does not name the person running the agent. Only a whole leading folder matches: `/home/al` does not rewrite `/home/alice/x.jar`. A home folder at `/` or at the root of a drive, such as `C:\`, rewrites no path. When the path to the home folder goes through a symbolic link, the agent also writes `~` for a path under the home folder's real path, with every link followed.
 
 ## Where the agent looks
 

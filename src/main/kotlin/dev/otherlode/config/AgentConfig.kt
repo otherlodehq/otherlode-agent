@@ -1,6 +1,7 @@
 package dev.otherlode.config
 
 import dev.otherlode.agentLogger
+import java.io.File
 import java.lang.System.Logger.Level
 import java.net.URI
 import java.time.Duration
@@ -113,6 +114,11 @@ data class AgentConfig(
         private val DEFAULT_TRIM_NATIVE_HEAP_INTERVAL: Duration = Duration.ofMinutes(60)
         private val MAX_TRIM_NATIVE_HEAP_INTERVAL: Duration = Duration.ofDays(1)
         private val log by agentLogger(AgentConfig::class.java.name)
+        private const val PROPERTY_PREFIX = "otherlode."
+        private const val TESTKIT_PROPERTY_PREFIX = "otherlode.testkit."
+        private const val VARIABLE_PREFIX = "OTHERLODE_"
+        private val OTHER_COMPONENT_VARIABLE_PREFIXES = listOf("OTHERLODE_COLLECTOR_", "OTHERLODE_SERVER_", "OTHERLODE_TESTKIT_")
+        private val OTHER_COMPONENT_VARIABLES = listOf("OTHERLODE_READ_KEY")
 
         private val KNOWN_KEYS =
             setOf(
@@ -150,17 +156,29 @@ data class AgentConfig(
          * then for the name only [detectServiceName] and [DEFAULT_SERVICE_NAME], and for the
          * environment only [TEST_RUN_ENVIRONMENT] when [testRun] is on. [parse] never reads the instance id
          * from OpenTelemetry. The id is a random UUID per process unless an Otherlode source sets it.
+         *
+         * [environmentVariableNames] and [systemPropertyNames] list the process's names, and list none by default.
+         * [parse] logs a WARNING for each listed `OTHERLODE_` variable or `otherlode.` property that names no option
+         * and belongs to no other Otherlode component. It never quotes a value. It counts without naming a property
+         * with an empty value, and a name that extends an option's name. A list that throws [SecurityException] skips
+         * its half with one WARNING.
+         * With [ignoreEnvironmentCase] it compares variable names ignoring case.
          */
         fun parse(
             agentArgs: String?,
             env: (String) -> String? = System::getenv,
             systemProperties: (String) -> String? = System::getProperty,
             detectServiceName: () -> String? = { ServiceNameDetector.forThisProcess(env, systemProperties).detect() },
+            environmentVariableNames: () -> Set<String> = { emptySet() },
+            systemPropertyNames: () -> Set<String> = { emptySet() },
+            ignoreEnvironmentCase: Boolean = File.separatorChar == '\\',
         ): AgentConfig {
             val (options, unknownKeys) = parseOptions(agentArgs)
             for (key in unknownKeys) {
                 log.log(Level.WARNING, "otherlode: ignoring unknown agent option '$key' (known options: ${KNOWN_KEYS.sorted()})")
             }
+            warnUnknownProperties(systemPropertyNames, systemProperties)
+            warnUnknownVariables(environmentVariableNames, ignoreEnvironmentCase)
 
             fun resolve(key: String): String? = resolveOption(key, options, systemProperties, env)
 
@@ -190,6 +208,14 @@ data class AgentConfig(
                 }
             }
             val testRun = parseBoolean("testRun", resolve("testRun"), default = false)
+            val endpointsEnabled = parseBoolean("endpointsEnabled", resolve("endpointsEnabled"), default = true)
+            val otelBridgeEnabled = parseBoolean("otelBridgeEnabled", resolve("otelBridgeEnabled"), default = false)
+            if (otelBridgeEnabled && !endpointsEnabled) {
+                log.log(
+                    Level.WARNING,
+                    "otherlode: otelBridgeEnabled is true but endpointsEnabled is false, so the OpenTelemetry route bridge stays off",
+                )
+            }
             return AgentConfig(
                 serviceName =
                     resolveIdentity("serviceName", options, systemProperties, env)
@@ -216,8 +242,8 @@ data class AgentConfig(
                 staticBaselineEnabled = parseBoolean("staticBaselineEnabled", resolve("staticBaselineEnabled"), default = false),
                 classListingEnabled = parseBoolean("classListingEnabled", resolve("classListingEnabled"), default = true),
                 enabled = parseBoolean("enabled", resolve("enabled"), default = true),
-                endpointsEnabled = parseBoolean("endpointsEnabled", resolve("endpointsEnabled"), default = true),
-                otelBridgeEnabled = parseBoolean("otelBridgeEnabled", resolve("otelBridgeEnabled"), default = false),
+                endpointsEnabled = endpointsEnabled,
+                otelBridgeEnabled = otelBridgeEnabled,
                 testRun = testRun,
                 callbackAnnotations = parseCallbackAnnotations(resolve("callbackAnnotations")),
                 disabledEndpointModules = parseNameList(resolve("disabledEndpointModules")),
@@ -225,6 +251,81 @@ data class AgentConfig(
                 refusals = refusals,
             )
         }
+
+        private fun warnUnknownProperties(
+            listNames: () -> Set<String>,
+            systemProperties: (String) -> String?,
+        ) {
+            val names = listedOrNull(listNames, "system properties", "otherlode. properties") ?: return
+            val knownProperties = KNOWN_KEYS.map(OptionNames::systemProperty).toSet()
+            val unknown =
+                names.filter { name ->
+                    name.startsWith(PROPERTY_PREFIX) && !name.startsWith(TESTKIT_PROPERTY_PREFIX) && name !in knownProperties
+                }
+            val (valueless, valued) = unknown.partition { systemProperties(it).isNullOrEmpty() }
+            val (extending, named) = valued.partition { name -> knownProperties.any { name.startsWith(it) } }
+            for (name in named.sorted()) {
+                log.log(Level.WARNING, "otherlode: ignoring unknown system property '$name' (no agent option has that name)")
+            }
+            warnUnnamed(
+                valueless.size,
+                "system property that starts with 'otherlode.' and has no value; a -D flag may be missing its '='",
+                "system properties that start with 'otherlode.' and have no value; a -D flag may be missing its '='",
+            )
+            warnUnnamed(
+                extending.size,
+                "system property that starts with an option's name and has more after it",
+                "system properties that start with an option's name and have more after it",
+            )
+        }
+
+        private fun warnUnknownVariables(
+            listNames: () -> Set<String>,
+            ignoreCase: Boolean,
+        ) {
+            val names = listedOrNull(listNames, "environment variables", "OTHERLODE_ variables") ?: return
+            val knownVariables = KNOWN_KEYS.map(OptionNames::environmentVariable)
+            val unknown =
+                names.filter { name ->
+                    name.startsWith(VARIABLE_PREFIX, ignoreCase) &&
+                        OTHER_COMPONENT_VARIABLE_PREFIXES.none { name.startsWith(it, ignoreCase) } &&
+                        OTHER_COMPONENT_VARIABLES.none { it.equals(name, ignoreCase) } &&
+                        knownVariables.none { it.equals(name, ignoreCase) }
+                }
+            val (extending, named) = unknown.partition { name -> knownVariables.any { name.startsWith(it, ignoreCase) } }
+            for (name in named.sorted()) {
+                log.log(Level.WARNING, "otherlode: ignoring unknown environment variable '$name' (no agent option has that name)")
+            }
+            warnUnnamed(
+                extending.size,
+                "environment variable that starts with an option's name and has more after it",
+                "environment variables that start with an option's name and have more after it",
+            )
+        }
+
+        private fun warnUnnamed(
+            count: Int,
+            one: String,
+            many: String,
+        ) {
+            if (count == 1) {
+                log.log(Level.WARNING, "otherlode: ignoring 1 $one (its name is not shown, since it may hold a value)")
+            } else if (count > 1) {
+                log.log(Level.WARNING, "otherlode: ignoring $count $many (their names are not shown, since one may hold a value)")
+            }
+        }
+
+        private fun listedOrNull(
+            listNames: () -> Set<String>,
+            kind: String,
+            unchecked: String,
+        ): Set<String>? =
+            try {
+                listNames()
+            } catch (e: SecurityException) {
+                log.log(Level.WARNING, "otherlode: cannot list $kind, so unknown $unchecked are not checked")
+                null
+            }
 
         private fun resolveOption(
             key: String,

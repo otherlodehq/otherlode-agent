@@ -2,6 +2,7 @@ package dev.otherlode
 
 import com.sun.net.httpserver.HttpServer
 import dev.otherlode.bootstrap.OtherlodeVerifierMessages
+import dev.otherlode.config.AgentConfig
 import dev.otherlode.dependencies.ListedDependency
 import dev.otherlode.export.ClassListing
 import dev.otherlode.export.DependencyDiscoverySource
@@ -274,6 +275,21 @@ class AgentTest {
             assertEquals(emptyList(), calls, "args '$args' must not touch Instrumentation")
             val newThreadNames = threadsStartedSince(before)
             assertTrue(newThreadNames.none { it.startsWith("otherlode-") }, "args '$args' started otherlode- threads: $newThreadNames")
+        }
+    }
+
+    @Test
+    fun `start checks the process's own system property names for unknown settings`() {
+        val name = "otherlode.agentTestUnknownSetting"
+        System.setProperty(name, "1")
+        try {
+            val warnings =
+                logMessagesFrom(AgentConfig::class.java.name, java.util.logging.Level.WARNING) {
+                    Agent.start("enabled=false", recordingInstrumentation(mutableListOf()))
+                }
+            assertTrue("otherlode: ignoring unknown system property '$name' (no agent option has that name)" in warnings, "$warnings")
+        } finally {
+            System.clearProperty(name)
         }
     }
 

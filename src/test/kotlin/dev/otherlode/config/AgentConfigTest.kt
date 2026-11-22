@@ -1004,6 +1004,297 @@ class AgentConfigTest {
         assertTrue(messages.none { it.contains("secretvalue") }, "the value was logged: $messages")
     }
 
+    @Test
+    fun `an OTHERLODE_ environment variable that names no option is warned about once, by name and never by value`() {
+        val variables = mapOf("OTHERLODE_SBOM_PTH" to "s3cret-value")
+        val records = recordsFrom { parseWithNames(variables = variables.keys, env = variables::get) }
+
+        assertEquals(
+            listOf("otherlode: ignoring unknown environment variable 'OTHERLODE_SBOM_PTH' (no agent option has that name)"),
+            records.filter { it.level == JulLevel.WARNING }.mapNotNull { it.message },
+        )
+        assertTrue(records.none { it.message.orEmpty().contains("s3cret-value") }, "the value was logged")
+    }
+
+    @Test
+    fun `an otherlode system property that names no option is warned about once, by name and never by value`() {
+        val properties = mapOf("otherlode.typo" to "s3cret-value")
+        val records = recordsFrom { parseWithNames(properties = properties.keys, systemProperties = properties::get) }
+
+        assertEquals(
+            listOf("otherlode: ignoring unknown system property 'otherlode.typo' (no agent option has that name)"),
+            records.filter { it.level == JulLevel.WARNING }.mapNotNull { it.message },
+        )
+        assertTrue(records.none { it.message.orEmpty().contains("s3cret-value") }, "the value was logged")
+    }
+
+    @Test
+    fun `an environment variable or system property that names an option is not warned about`() {
+        val variables = setOf("OTHERLODE_INCLUDE_PACKAGES", "OTHERLODE_SBOM_PATH", "OTHERLODE_AUTH_TOKEN", "OTHERLODE_OTEL_BRIDGE_ENABLED")
+        val properties = setOf("otherlode.include.packages", "otherlode.sbom.path", "otherlode.auth.token", "otherlode.otel.bridge.enabled")
+
+        assertEquals(emptyList(), warningsFrom { parseWithNames(variables = variables, properties = properties) })
+    }
+
+    @Test
+    fun `settings of other Otherlode components and of the testkit are not warned about`() {
+        val variables =
+            setOf(
+                "OTHERLODE_COLLECTOR_LISTEN",
+                "OTHERLODE_SERVER_DATABASE_URL",
+                "OTHERLODE_TESTKIT_PORT",
+                "OTHERLODE_READ_KEY",
+                "OTEL_SERVICE_NAME",
+                "OTHERLODEX",
+            )
+        val properties = setOf("otherlode.testkit.port", "otherlode.testkit.startup.timeout.seconds", "otherlodex", "java.home")
+
+        assertEquals(emptyList(), warningsFrom { parseWithNames(variables = variables, properties = properties) })
+    }
+
+    @Test
+    fun `an environment variable name matches an option ignoring case only where the platform reads it so`() {
+        val variables = setOf("OTHERLODE_sbom_path")
+
+        assertEquals(
+            listOf("otherlode: ignoring unknown environment variable 'OTHERLODE_sbom_path' (no agent option has that name)"),
+            warningsFrom { parseWithNames(variables = variables, ignoreCase = false) },
+        )
+        assertEquals(emptyList(), warningsFrom { parseWithNames(variables = variables, ignoreCase = true) })
+        assertEquals(emptyList(), warningsFrom { parseWithNames(variables = setOf("Otherlode_Sbom_Path"), ignoreCase = true) })
+        assertEquals(emptyList(), warningsFrom { parseWithNames(variables = setOf("otherlode_sbom_path"), ignoreCase = false) })
+        assertEquals(emptyList(), warningsFrom { parseWithNames(variables = setOf("otherlode_testkit_port"), ignoreCase = true) })
+        assertEquals(emptyList(), warningsFrom { parseWithNames(variables = setOf("otherlode_read_key"), ignoreCase = true) })
+        assertEquals(
+            listOf("otherlode: ignoring unknown environment variable 'OTHERLODE_READ_KEYS' (no agent option has that name)"),
+            warningsFrom { parseWithNames(variables = setOf("OTHERLODE_READ_KEYS")) },
+        )
+        assertEquals(
+            listOf("otherlode: ignoring unknown environment variable 'otherlode_sbom_pth' (no agent option has that name)"),
+            warningsFrom { parseWithNames(variables = setOf("otherlode_sbom_pth"), ignoreCase = true) },
+        )
+    }
+
+    @Test
+    fun `a system property name is matched with its case`() {
+        assertEquals(
+            listOf("otherlode: ignoring unknown system property 'otherlode.Sbom.path' (no agent option has that name)"),
+            warningsFrom {
+                parseWithNames(
+                    properties = setOf("otherlode.Sbom.path"),
+                    systemProperties = valued("otherlode.Sbom.path"),
+                    ignoreCase = true,
+                )
+            },
+        )
+        assertEquals(emptyList(), warningsFrom { parseWithNames(properties = setOf("Otherlode.typo"), ignoreCase = true) })
+    }
+
+    @Test
+    fun `a bare OTHERLODE_ variable or otherlode property is warned about`() {
+        assertEquals(
+            listOf(
+                "otherlode: ignoring unknown system property 'otherlode.' (no agent option has that name)",
+                "otherlode: ignoring unknown environment variable 'OTHERLODE_' (no agent option has that name)",
+            ),
+            warningsFrom {
+                parseWithNames(
+                    variables = setOf("OTHERLODE_"),
+                    properties = setOf("otherlode."),
+                    systemProperties = valued("otherlode."),
+                )
+            },
+        )
+    }
+
+    @Test
+    fun `unknown settings are warned about in a stable order, properties first and each sorted by name`() {
+        val variables = linkedSetOf("OTHERLODE_ZED", "OTHERLODE_ALPHA", "OTHERLODE_MID")
+        val properties = linkedSetOf("otherlode.zed", "otherlode.alpha")
+
+        assertEquals(
+            listOf(
+                "otherlode: ignoring unknown system property 'otherlode.alpha' (no agent option has that name)",
+                "otherlode: ignoring unknown system property 'otherlode.zed' (no agent option has that name)",
+                "otherlode: ignoring unknown environment variable 'OTHERLODE_ALPHA' (no agent option has that name)",
+                "otherlode: ignoring unknown environment variable 'OTHERLODE_MID' (no agent option has that name)",
+                "otherlode: ignoring unknown environment variable 'OTHERLODE_ZED' (no agent option has that name)",
+            ),
+            warningsFrom {
+                parseWithNames(
+                    variables = variables,
+                    properties = properties,
+                    systemProperties = valued(*properties.toTypedArray()),
+                )
+            },
+        )
+    }
+
+    @Test
+    fun `an otherlode system property with no value is counted and never named, since its name may hold a value`() {
+        val properties = mapOf("otherlode.auth.tokenS3CRET" to "")
+        val records = recordsFrom { parseWithNames(properties = properties.keys, systemProperties = properties::get) }
+
+        assertEquals(
+            listOf(
+                "otherlode: ignoring 1 system property that starts with 'otherlode.' and has no value; a -D flag may be missing " +
+                    "its '=' (its name is not shown, since it may hold a value)",
+            ),
+            records.filter { it.level == JulLevel.WARNING }.mapNotNull { it.message },
+        )
+        assertTrue(records.none { it.message.orEmpty().contains("S3CRET") }, "the name was logged")
+    }
+
+    @Test
+    fun `otherlode system properties with no value give one line with their count, and one with a value keeps its name`() {
+        val properties = mapOf("otherlode.b" to "", "otherlode.typo" to "1", "otherlode.a" to "")
+
+        assertEquals(
+            listOf(
+                "otherlode: ignoring unknown system property 'otherlode.typo' (no agent option has that name)",
+                "otherlode: ignoring 2 system properties that start with 'otherlode.' and have no value; a -D flag may be missing " +
+                    "its '=' (their names are not shown, since one may hold a value)",
+            ),
+            warningsFrom { parseWithNames(properties = properties.keys, systemProperties = properties::get) },
+        )
+    }
+
+    @Test
+    fun `a property name that extends an option's name is counted and never named, whatever its value`() {
+        val properties = mapOf("otherlode.auth.token:abc" to "def", "otherlode.typo" to "1")
+        val records = recordsFrom { parseWithNames(properties = properties.keys, systemProperties = properties::get) }
+
+        assertEquals(
+            listOf(
+                "otherlode: ignoring unknown system property 'otherlode.typo' (no agent option has that name)",
+                "otherlode: ignoring 1 system property that starts with an option's name and has more after it (its name is not " +
+                    "shown, since it may hold a value)",
+            ),
+            records.filter { it.level == JulLevel.WARNING }.mapNotNull { it.message },
+        )
+        assertTrue(records.none { it.message.orEmpty().contains("abc") }, "part of the name was logged")
+    }
+
+    @Test
+    fun `property names that extend an option's name give one line with their count`() {
+        val properties = mapOf("otherlode.auth.token:abc" to "def", "otherlode.enabled.x" to "1")
+
+        assertEquals(
+            listOf(
+                "otherlode: ignoring 2 system properties that start with an option's name and have more after it (their names are " +
+                    "not shown, since one may hold a value)",
+            ),
+            warningsFrom { parseWithNames(properties = properties.keys, systemProperties = properties::get) },
+        )
+    }
+
+    @Test
+    fun `an environment variable name that extends an option's name is counted and never named`() {
+        val records = recordsFrom { parseWithNames(variables = setOf("OTHERLODE_AUTH_TOKENabc", "OTHERLODE_TYPO")) }
+
+        assertEquals(
+            listOf(
+                "otherlode: ignoring unknown environment variable 'OTHERLODE_TYPO' (no agent option has that name)",
+                "otherlode: ignoring 1 environment variable that starts with an option's name and has more after it (its name is " +
+                    "not shown, since it may hold a value)",
+            ),
+            records.filter { it.level == JulLevel.WARNING }.mapNotNull { it.message },
+        )
+        assertTrue(records.none { it.message.orEmpty().contains("abc") }, "part of the name was logged")
+        assertEquals(
+            listOf(
+                "otherlode: ignoring 2 environment variables that start with an option's name and have more after it (their names " +
+                    "are not shown, since one may hold a value)",
+            ),
+            warningsFrom { parseWithNames(variables = setOf("otherlode_auth_tokenabc", "OTHERLODE_ENABLED_X"), ignoreCase = true) },
+        )
+    }
+
+    @Test
+    fun `parse checks no setting names unless it is given them`() {
+        assertEquals(
+            emptyList(),
+            warningsFrom { AgentConfig.parse(null, env = { null }, systemProperties = { null }, detectServiceName = { null }) },
+        )
+    }
+
+    @Test
+    fun `a name list the security policy refuses skips that half of the check with one warning`() {
+        val denied: () -> Set<String> = { throw SecurityException("denied") }
+
+        assertEquals(
+            listOf(
+                "otherlode: ignoring unknown system property 'otherlode.typo' (no agent option has that name)",
+                "otherlode: cannot list environment variables, so unknown OTHERLODE_ variables are not checked",
+            ),
+            warningsFrom {
+                parseWithNames(
+                    properties = setOf("otherlode.typo"),
+                    systemProperties = valued("otherlode.typo"),
+                    environmentVariableNames = denied,
+                )
+            },
+        )
+        assertEquals(
+            listOf(
+                "otherlode: cannot list system properties, so unknown otherlode. properties are not checked",
+                "otherlode: ignoring unknown environment variable 'OTHERLODE_TYPO' (no agent option has that name)",
+            ),
+            warningsFrom { parseWithNames(variables = setOf("OTHERLODE_TYPO"), systemPropertyNames = denied) },
+        )
+    }
+
+    @Test
+    fun `the OpenTelemetry bridge switched on with endpoints off is warned about once`() {
+        assertEquals(
+            listOf("otherlode: otelBridgeEnabled is true but endpointsEnabled is false, so the OpenTelemetry route bridge stays off"),
+            warningsFrom { parseWithNames(agentArgs = "otelBridgeEnabled=true,endpointsEnabled=false") },
+        )
+        assertEquals(emptyList(), warningsFrom { parseWithNames(agentArgs = "otelBridgeEnabled=true") })
+        assertEquals(emptyList(), warningsFrom { parseWithNames(agentArgs = "endpointsEnabled=false") })
+        assertEquals(emptyList(), warningsFrom { parseWithNames(agentArgs = "otelBridgeEnabled=false,endpointsEnabled=false") })
+    }
+
+    @Test
+    fun `the bridge warning reads the options from any source`() {
+        val variables = mapOf("OTHERLODE_ENDPOINTS_ENABLED" to "false")
+        val properties = mapOf("otherlode.otel.bridge.enabled" to "TRUE")
+
+        assertEquals(
+            listOf("otherlode: otelBridgeEnabled is true but endpointsEnabled is false, so the OpenTelemetry route bridge stays off"),
+            warningsFrom {
+                parseWithNames(
+                    variables = variables.keys,
+                    properties = properties.keys,
+                    env = variables::get,
+                    systemProperties = properties::get,
+                )
+            },
+        )
+    }
+
+    private fun valued(vararg names: String): (String) -> String? = { name -> if (name in names) "1" else null }
+
+    private fun parseWithNames(
+        agentArgs: String? = null,
+        variables: Set<String> = emptySet(),
+        properties: Set<String> = emptySet(),
+        env: (String) -> String? = { null },
+        systemProperties: (String) -> String? = { null },
+        ignoreCase: Boolean = false,
+        environmentVariableNames: () -> Set<String> = { variables },
+        systemPropertyNames: () -> Set<String> = { properties },
+    ): AgentConfig =
+        AgentConfig.parse(
+            agentArgs,
+            env = env,
+            systemProperties = systemProperties,
+            detectServiceName = { null },
+            environmentVariableNames = environmentVariableNames,
+            systemPropertyNames = systemPropertyNames,
+            ignoreEnvironmentCase = ignoreCase,
+        )
+
     private fun parseQuietly(
         agentArgs: String,
         env: (String) -> String? = { null },

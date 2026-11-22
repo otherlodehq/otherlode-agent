@@ -474,13 +474,15 @@ class DependencyRegistry(
     }
 }
 
+private val DRIVE_ROOT = Regex("[A-Za-z]:")
+
 internal fun withHomeAsTilde(
     location: String,
     home: String?,
     ignoreCase: Boolean = File.separatorChar == '\\',
 ): String {
     val folder = home?.trimEnd('/', '\\') ?: return location
-    if (folder.isEmpty() || !location.startsWith(folder, ignoreCase)) return location
+    if (folder.isEmpty() || DRIVE_ROOT.matches(folder) || !location.startsWith(folder, ignoreCase)) return location
     val rest = location.substring(folder.length)
     return when {
         rest.isEmpty() -> "~"

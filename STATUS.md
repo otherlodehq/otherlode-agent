@@ -407,10 +407,17 @@ code.
 
 Settings:
 
-- No WARNING for an `OTHERLODE_*` variable or `otherlode.*` property the
-  agent does not know, so a typo is ignored without a sign.
 - Option parsing and service-name detection still run with `enabled=false`.
-- No warning for `otelBridgeEnabled=true` with `endpointsEnabled=false`.
+- An unknown setting's name is quoted in its WARNING when its value is
+  not empty and it does not start with an option's name. Two mistakes at
+  once can still put part of a token in it: a misspelt or wrongly cased
+  option name and a missing `=`, as in `-Dotherlode.auth.tokn:abc=def`.
+  Ingest keys and hex collector tokens hold no `=`. Naming only names made
+  of option-like characters would close it.
+- The agent-args warning `ignoring unknown agent option '...'` quotes the
+  key, so `authToken:abc=def` in the argument string logs `abc`. The rule
+  for settings, which counts a name that starts with an option's name,
+  would close it.
 - The service-name detector's YAML reader covers block mappings only. A
   Spring name written as a flow mapping is not detected, where
   OpenTelemetry's detector would find it.
@@ -500,9 +507,6 @@ Dependencies and the testkit:
   and class names only when the fat jar shares `java.class.path` with other
   entries, as in `java -cp app.jar:x.jar ...JarLauncher`; `java -jar` leaves
   only the fat jar.
-- `withHomeAsTilde` turns a home of `C:\` into `C:`, so on Windows every
-  `C:\...` location would read as `~\...`. A root home should change
-  nothing.
 
 Overhead and memory:
 

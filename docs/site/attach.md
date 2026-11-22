@@ -139,7 +139,7 @@ The agent logs this line at INFO, instruments no class and sends nothing:
 otherlode: disabled by configuration, nothing will be instrumented or exported
 ```
 
-A warning about another option, such as an unknown option name, can still appear before this line.
+A warning about another setting, such as an unknown option or variable name, can still appear before this line.
 
 The agent acts on `enabled` before it refuses any other value, so a switched-off agent logs no ERROR about `includePackages`, `exportUrl` or `authToken`. The variable works only when neither the option string nor the `otherlode.enabled` system property sets `enabled`, since both win over a variable.
 

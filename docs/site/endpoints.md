@@ -408,7 +408,7 @@ The agent sends the module's name, the reason and a kind to Otherlode with the n
 | `ROUTES_NOT_COUNTED` | A Micronaut runtime constructs no dispatch point the module counts at. |
 | `DISABLED_ENDPOINT_MODULE_KIND_UNSPECIFIED` | The module lost records before the agent finished installing. Its reason says so. |
 
-A module that [`disabledEndpointModules`](configuration#disabledendpointmodules) or `endpointsEnabled=false` keeps from installing is reported with the kind `CONFIGURED_OFF`, whether or not its framework is present, and logs no WARNING. A Micronaut module with the kind `ROUTES_NOT_COUNTED` has declared no endpoint and logs the WARNING above.
+A module that [`disabledEndpointModules`](configuration#disabledendpointmodules) or `endpointsEnabled=false` keeps from installing is reported with the kind `CONFIGURED_OFF`, whether or not its framework is present, and logs no WARNING. The one exception is `otel` with `otelBridgeEnabled=true` and `endpointsEnabled=false`, which logs the WARNING in the settings below. A Micronaut module with the kind `ROUTES_NOT_COUNTED` has declared no endpoint and logs the WARNING above.
 
 A module that switches off stops counting and retracts nothing. The endpoints it already declared stay in the list, and their counts stop. [Never called](/docs/server/findings#never-called) says how Otherlode reads them. The testkit's `disabledEndpointModules()` lists the disabled modules. Its `neverCalled()` leaves out an endpoint whose module any instance disabled. It also leaves out an endpoint that every report found only at dispatch. It returns no endpoint while any instance disabled a module by failure and reported no endpoint of that module. A module switched off by configuration or because it does not count routes is not a failure. The testkit's endpoint queries name a disabled module in the error they throw for an unknown endpoint.
 
@@ -452,7 +452,7 @@ The project's tests run each marker in at least three JVMs with `-Xlog:class+loa
 |---|---|---|
 | `endpointsEnabled` | `true` | Turns every framework module, and the route bridge with them, off at once when `false`. The agent logs `otherlode: endpointsEnabled=false, no framework's endpoints will be instrumented` at INFO, and reports each module it would have installed as disabled with the kind `CONFIGURED_OFF`. The method and branch probes are unaffected. |
 | `disabledEndpointModules` | None | Module names, separated by `;`. The agent installs none of them and reports each as disabled with the kind `CONFIGURED_OFF`, except `otel` while `otelBridgeEnabled` is off. |
-| `otelBridgeEnabled` | `false` | Turns the OpenTelemetry route bridge on. |
+| `otelBridgeEnabled` | `false` | Turns the OpenTelemetry route bridge on. With `endpointsEnabled=false` the bridge stays off, and the agent logs `otherlode: otelBridgeEnabled is true but endpointsEnabled is false, so the OpenTelemetry route bridge stays off` as a WARNING. |
 
 The [configuration options](configuration) page gives the system property and environment variable names for all three.
 

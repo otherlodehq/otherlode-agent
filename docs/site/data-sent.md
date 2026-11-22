@@ -185,7 +185,7 @@ The condition fingerprint includes the string constants in the condition, so the
 
 Class, method and parameter names, source file names and line numbers come from your class files. A class compiled without debug information sends no lines. It sends parameter names only when its class file keeps them in a `MethodParameters` attribute, as `javac -parameters` writes.
 
-A dependency's `location` is the jar's path or its entry inside a fat jar, such as `~/.m2/repository/org/x/x-1.0.jar` or `BOOT-INF/lib/x-1.0.jar`. The agent writes a path that starts with the JVM's `user.home` folder with `~` in its place, so the payload does not name the account that ran the agent. Only a whole leading folder matches: `/home/al` does not rewrite `/home/alice/x.jar`. When a symbolic link leads to the home folder, the agent also writes `~` in place of the folder's real path, with every link followed, at the start of a path under it. It sends a path under another user's home folder as it is.
+A dependency's `location` is the jar's path or its entry inside a fat jar, such as `~/.m2/repository/org/x/x-1.0.jar` or `BOOT-INF/lib/x-1.0.jar`. The agent writes a path that starts with the JVM's `user.home` folder with `~` in its place, so the payload does not name the account that ran the agent. Only a whole leading folder matches: `/home/al` does not rewrite `/home/alice/x.jar`. A home folder at `/` or at the root of a drive, such as `C:\`, rewrites no path. When a symbolic link leads to the home folder, the agent also writes `~` in place of the folder's real path, with every link followed, at the start of a path under it. It sends a path under another user's home folder as it is.
 
 #### The SBOM report
 

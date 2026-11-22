@@ -143,7 +143,12 @@ object Agent {
         addShutdownHook: (Thread) -> Unit = { Runtime.getRuntime().addShutdownHook(it) },
         startWorker: (Thread) -> Unit = Thread::start,
     ): Running? {
-        val config = AgentConfig.parse(agentArgs)
+        val config =
+            AgentConfig.parse(
+                agentArgs,
+                environmentVariableNames = { System.getenv().keys },
+                systemPropertyNames = { System.getProperties().stringPropertyNames() },
+            )
         if (!config.enabled) {
             log.log(Level.INFO, "otherlode: disabled by configuration, nothing will be instrumented or exported")
             return null

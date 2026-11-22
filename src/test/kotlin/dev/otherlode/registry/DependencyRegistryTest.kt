@@ -751,4 +751,15 @@ class DependencyRegistryTest {
         assertEquals("""~\.m2\repository\x.jar""", withHomeAsTilde(location, """c:\users\alice""", ignoreCase = true))
         assertEquals(location, withHomeAsTilde(location, """c:\users\alice""", ignoreCase = false))
     }
+
+    @Test
+    fun `a home folder at a drive root or the file system root changes no location`() {
+        val location = """C:\app\lib\a.jar"""
+        assertEquals(location, withHomeAsTilde(location, """C:\""", ignoreCase = true))
+        assertEquals(location, withHomeAsTilde(location, "c:/", ignoreCase = true))
+        assertEquals(location, withHomeAsTilde(location, "C:", ignoreCase = true))
+        assertEquals("""Z:\a.jar""", withHomeAsTilde("""Z:\a.jar""", """Z:\""", ignoreCase = false))
+        assertEquals("""~\a.jar""", withHomeAsTilde("""C:\Users\me\a.jar""", """C:\Users\me""", ignoreCase = true))
+        assertEquals("/app/a.jar", withHomeAsTilde("/app/a.jar", "/", ignoreCase = true))
+    }
 }
