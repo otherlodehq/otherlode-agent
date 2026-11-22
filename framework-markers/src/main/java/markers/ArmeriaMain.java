@@ -19,14 +19,13 @@ public final class ArmeriaMain {
                 }
             }
             case "configured" -> {
-                server(Support.freePort());
+                server(0);
                 System.out.println("built");
             }
             case "serving" -> {
-                int port = Support.freePort();
-                Server server = server(port);
+                Server server = server(0);
                 server.start().join();
-                Support.answered(WebClient.of("http://127.0.0.1:" + port).get("/").aggregate().join().contentUtf8());
+                Support.answered(WebClient.of("http://127.0.0.1:" + server.activeLocalPort()).get("/").aggregate().join().contentUtf8());
                 server.stop().join();
             }
             default -> throw new IllegalArgumentException(args[0]);

@@ -36,14 +36,13 @@ public final class WebFluxMain {
     }
 
     private static void serve(HttpHandler handler) throws Exception {
-        int port = Support.freePort();
         DisposableServer server =
                 reactor.netty.http.server.HttpServer.create()
                         .host("127.0.0.1")
-                        .port(port)
+                        .port(0)
                         .handle(new ReactorHttpHandlerAdapter(handler))
                         .bindNow();
-        Support.answered(fetch(port));
+        Support.answered(fetch(server.port()));
         server.disposeNow();
     }
 

@@ -67,15 +67,14 @@ public final class StrutsMain {
                 System.out.println("action support: " + support.getClass().getSimpleName());
             }
             case "configured" -> {
-                tomcat(Support.freePort());
+                tomcat(0);
                 Object filter = Class.forName(present(FILTERS).replace('/', '.')).getDeclaredConstructor().newInstance();
                 System.out.println("configured: " + filter.getClass().getName());
             }
             case "serving" -> {
-                int port = Support.freePort();
-                Tomcat tomcat = tomcat(port);
+                Tomcat tomcat = tomcat(0);
                 tomcat.start();
-                Support.answered(Support.get(port, "/hello.action"));
+                Support.answered(Support.get(tomcat.getConnector().getLocalPort(), "/hello.action"));
                 tomcat.stop();
                 tomcat.destroy();
             }

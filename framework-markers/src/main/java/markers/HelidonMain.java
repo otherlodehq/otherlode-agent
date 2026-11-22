@@ -19,7 +19,7 @@ public final class HelidonMain {
                 }
             }
             case "configured" -> {
-                builder(Support.freePort()).build();
+                builder(0).build();
                 System.out.println("built");
             }
             case "serving" -> {

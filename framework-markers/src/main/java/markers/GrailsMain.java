@@ -18,6 +18,7 @@ import java.util.Enumeration;
 import java.util.Set;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.web.server.WebServer;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -69,18 +70,17 @@ public final class GrailsMain {
     }
 
     private static void servedAsWar() throws Exception {
-        int port = Support.freePort();
         File base = Files.createTempDirectory("grails-war-markers").toFile();
         Tomcat tomcat = new Tomcat();
         tomcat.setBaseDir(base.getAbsolutePath());
         tomcat.setHostname("127.0.0.1");
-        tomcat.setPort(port);
+        tomcat.setPort(0);
         tomcat.getConnector();
         Context context = tomcat.addContext("", base.getAbsolutePath());
         context.addServletContainerInitializer((classes, servletContext) -> new WarInitializer().onStartup(servletContext), null);
         tomcat.start();
         try {
-            Support.answered(Support.get(port));
+            Support.answered(Support.get(tomcat.getConnector().getLocalPort()));
         } finally {
             tomcat.stop();
             tomcat.destroy();
@@ -169,6 +169,10 @@ public final class GrailsMain {
         ((GenericApplicationContext) context).registerBean("inertServerFactory", (Class<Object>) factory, () -> stub);
     }
 
+    private static int port(ConfigurableApplicationContext context) throws ReflectiveOperationException {
+        return ((WebServer) context.getClass().getMethod("getWebServer").invoke(context)).getPort();
+    }
+
     private static ConfigurableApplicationContext run(WebApplicationType type, boolean idle, String... args) {
         GrailsApp app = new GrailsApp(type == WebApplicationType.NONE ? Batch.class : Application.class);
         app.setWebApplicationType(type);
@@ -202,9 +206,8 @@ public final class GrailsMain {
                 System.out.println("configured");
             }
             case "serving" -> {
-                int port = Support.freePort();
-                ConfigurableApplicationContext context = run(WebApplicationType.SERVLET, false, "--server.port=" + port, "--server.address=127.0.0.1");
-                Support.answered(Support.get(port));
+                ConfigurableApplicationContext context = run(WebApplicationType.SERVLET, false, "--server.port=0", "--server.address=127.0.0.1");
+                Support.answered(Support.get(port(context)));
                 context.close();
             }
             default -> throw new IllegalArgumentException(args[0]);

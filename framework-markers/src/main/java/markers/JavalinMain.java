@@ -16,15 +16,13 @@ public final class JavalinMain {
                 System.out.println("built");
             }
             case "serving" -> {
-                int port = Support.freePort();
-                Javalin app = app().start("127.0.0.1", port);
-                Support.answered(Support.get(port));
+                Javalin app = app().start("127.0.0.1", 0);
+                Support.answered(Support.get(app.port()));
                 app.stop();
             }
             case "serving-empty" -> {
-                int port = Support.freePort();
-                Javalin app = Javalin.create().get("/", ctx -> {}).start("127.0.0.1", port);
-                Support.answered(Support.get(port));
+                Javalin app = Javalin.create().get("/", ctx -> {}).start("127.0.0.1", 0);
+                Support.answered(Support.get(app.port()));
                 app.stop();
             }
             default -> throw new IllegalArgumentException(args[0]);

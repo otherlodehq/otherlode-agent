@@ -165,13 +165,13 @@ To settle before building: an ADR (the agent writing a report is a new
 decision, beside "the agent reports observations"), how the run ends and
 writes the file, and the report's contents and wording.
 
-### Flaky framework-marker fixtures
+### Flaky framework-marker fixture: Play
 
-`FrameworkMarkerFixtureTest` forks framework apps that bind a port the
-test chose earlier, and another process can take it first:
-`BindException: Address already in use` (struts 7.4.0 on 2026-11-02), and
-a Play app whose request saw the connection close (play-akka 2.9.12).
-Both pass on rerun. Bind port 0 in the fixture and read the port back.
+A play-akka 2.9.12 fixture in `FrameworkMarkerFixtureTest` once saw its
+request's connection close, and passed on rerun. It is not a port race:
+the app binds port 0, `build()` waits for the bind, and the request goes
+to the bound port. 60 reruns on 2026-11-22 did not reproduce it, and the
+original output was not kept. Keep the output if it happens again.
 
 ### Endpoint follow-ups
 
