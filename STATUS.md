@@ -30,75 +30,30 @@ STATUS's parked "Redaction in the agent", with its trigger).
 
 ## TODO
 
-### Dependency paths from the SBOM (ADR 0094, server ADR 0104)
+### 0.1.1: landed, waiting on the release
 
-Designed with Luke on 2026-11-18. The chunks land on master in this
-order, each through the review loop, then Luke cuts the next agent and
-collector releases with their change notes.
+Both pieces of 0.1.1 are on master, and the server that judges them is
+deployed: dependency paths from the SBOM with each component's scope
+(ADR 0094, server ADR 0104), and the references of classes with nothing
+to probe (ADR 0030, amended 2026-11-20). A PetClinic rerun read
+`spring-data-jpa` as Used. Left before Luke cuts the release:
 
-1. **Agent: the proto only.** Landed in `cff834b6`, published to the Buf
-   registry as `v1.36.12-20261119001744-b3f7a0040674.2`. The review made
-   a MATCHED dependency require a non-empty bom-ref, since proto3 drops
-   an empty string. CycloneDX's `bom-ref` is optional, so chunk 3 must
-   give a component without one a ref of its own or leave it unmatched.
-   The agent sends neither field yet, so no run gains a field the
-   bindings lack.
-2. **Collector and server: the bindings bump.** Landed in collector
-   `428021e` and server `5152557`. The server's identifier roles make
-   the five bom-ref fields identifiers, so a ref over 768 bytes is
-   shortened alike on both sides of a join. The collector's
-   `deploy.md` says to upgrade it before the agent.
-3. **Agent: the reader.** 3a landed in `74960b6f`: the bounded JSON
-   reader (JSONTestSuite), finding the SBOM, and the SHA-1 match with
-   the file-name fallback, held but not sent. The review made a jar with
-   an unreadable hash ambiguous against a hashed SBOM, made duplicate
-   bom-refs unreadable, and bounded the reader's memory by counting
-   elements while it parses. 3b landed in `9665bd18`: the report goes
-   out whole before any dependency entry and again until a manifest
-   carrying it is confirmed, each dependency carries its match, and
-   `sbomPath` names the file. The review made a reason hide the home
-   folder only where a path starts with it.
-4. **Server.** See its STATUS.
-5. **Each component's scope** (ADR 0094 amended on 2026-11-19), so the
-   server keeps paths off components the build marks optional or
-   excluded, such as `spring-boot-devtools`. Landed: the proto field
-   (`e16450eb`, published to the Buf registry), both bindings (collector
-   `45a8885`, server `06016dd`) and the reader (`1b7cf669`). The review
-   capped the value a reason quotes at 64 characters.
+- The proto's last comment change reaches the Buf registry only once
+  GitHub Actions runs again. Then both bindings take one more bump, or
+  the release runs with `--allow-stale-bindings`.
+- The collector's 0.1.1, then the agent's, then publishing the Sonatype
+  deployment and both draft GitHub releases.
+
+Known, and left as it is: the testkit waits on a baseline-only instance.
+An instance the testkit has heard from only through a static baseline
+never lists its dependencies or sends a flush, so
+`awaitDependenciesListed` and `awaitSettled` time out on it and the
+dependency queries refuse, as for any JVM killed before its first flush.
+A test session produces one only when a JVM dies between its baseline and
+its first manifest.
 
 Deferred, each its own decision: an SBOM uploaded from CI for an
 application that cannot ship the file, and SPDX or CycloneDX XML.
-
-- **Testkit waits on a baseline-only instance: known.** An instance the
-  testkit has heard from only through a static baseline never lists its
-  dependencies or sends a flush, so `awaitDependenciesListed` and
-  `awaitSettled` time out on it and the dependency queries refuse, as
-  for any JVM killed before its first flush. A test session produces one
-  only when a JVM dies between its baseline and its first manifest.
-
-### References from a class with nothing to probe (ADR 0030, amended 2026-11-20)
-
-Decided with Luke on 2026-11-20, and in 0.1.1: Luke cuts 0.1.1 only once
-it lands. A class the agent has nothing to probe in, such as a Spring
-Data repository interface, sent no references, so `spring-data-jpa` read
-unreferenced on PetClinic. In order, each through the review loop:
-
-1. The proto: a `NothingToProbeClass` list on the manifest,
-   `UnprobedClass.referenced_classes` and
-   `StaticBaseline.unprobed_references_recorded`, nothing sent.
-2. Collector and server bindings. Landed: the proto in `cda4a14e`,
-   collector `b97e9de`, server `bd40595`.
-3. The server stores and judges them (its STATUS), before the agent
-   sends, since server master deploys on push and would otherwise
-   judge a new run while ignoring its new data. Landed: server
-   `2422d70`.
-4. The agent sends both and the flag; the testkit decodes the list.
-   Landed in `0d85d8e6`. A later entry for a name carries only
-   references not yet sent, confirmation is per name, and a class too
-   large to send goes out as an oversize skipped record. Its proto
-   comment changed, so both bindings take one more bump.
-5. A PetClinic rerun shows `spring-data-jpa` as Used; both changelogs'
-   0.1.1 sections gain the entry.
 
 ### Tooling: code principles and a refactoring playbook
 
