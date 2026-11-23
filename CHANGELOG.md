@@ -9,7 +9,7 @@ the section that the release tooling reads.
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-11-20
+## [0.1.1] - 2026-11-23
 
 ### Added
 
