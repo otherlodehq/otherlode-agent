@@ -36,13 +36,18 @@ Both pieces of 0.1.1 are on master, and the server that judges them is
 deployed: dependency paths from the SBOM with each component's scope
 (ADR 0094, server ADR 0104), and the references of classes with nothing
 to probe (ADR 0030, amended 2026-11-20). A PetClinic rerun read
-`spring-data-jpa` as Used. Left before Luke cuts the release:
+`spring-data-jpa` as Used. The server and the collector pin the newest
+bindings, and both changelogs date 0.1.1 to 2026-11-23.
 
-- The proto's last comment change reaches the Buf registry only once
-  GitHub Actions runs again. Then both bindings take one more bump, or
-  the release runs with `--allow-stale-bindings`.
-- The collector's 0.1.1, then the agent's, then publishing the Sonatype
-  deployment and both draft GitHub releases.
+The release waits on GitHub. From 2026-11-20 GitHub has flagged the
+`otherlodehq` org as spam: no workflow run starts in any repo, and
+signed-out visitors cannot see the repos or pull the collector image.
+Only GitHub can lift it. Luke chose to wait rather than release by
+hand, which would lose the image's build-provenance attestation.
+Once runs start again: the collector's `scripts/release.sh 0.1.1`, then
+the agent's, then publishing the Sonatype deployment and both draft
+GitHub releases. If the release is cut on a later day, move both
+changelog dates first.
 
 Known, and left as it is: the testkit waits on a baseline-only instance.
 An instance the testkit has heard from only through a static baseline
