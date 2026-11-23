@@ -41,13 +41,20 @@ bindings, and both changelogs date 0.1.1 to 2026-11-23.
 
 The release waits on GitHub Actions, which has started no run in the
 org since 2026-11-20. Luke chose to wait rather than release by hand,
-which would lose the image's build-provenance attestation. Once runs
-start again: the collector's `scripts/release.sh 0.1.1`, then
-the agent's, then publishing the Sonatype deployment and both draft
-GitHub releases, then pushing `master` and both tags to the GitLab
-mirror (`git push gitlab origin/master:refs/heads/master v0.1.1` in each
-checkout). If the release is cut on a later day, move both
-changelog dates first.
+which would lose the image's build-provenance attestation. The
+collector's `release.sh` pushes the tag to GitHub and to the GitLab
+mirror, whose pipeline builds and signs its own image (collector ADR
+0011). Once runs start again: the collector's `scripts/release.sh
+0.1.1`, then the agent's, then publishing the Sonatype deployment and
+both draft GitHub releases, then pushing the agent's `master` and tag to
+its GitLab mirror (`git push gitlab origin/master:refs/heads/master
+v0.1.1`). If the release is cut on a later day, move both changelog
+dates first.
+
+Open: a collector tag pushed while Actions is off never starts
+`release.yml`, since it runs only on a tag push. Before cutting one
+from GitLab alone, decide how GHCR catches up: re-push the tag on
+GitHub at the same commit, or add a manual dispatch to `release.yml`.
 
 Known, and left as it is: the testkit waits on a baseline-only instance.
 An instance the testkit has heard from only through a static baseline
