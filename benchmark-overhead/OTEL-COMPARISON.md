@@ -111,7 +111,7 @@ All but startup are read over the window, from the sources the harness already u
 
 The comparison runs where the harness already runs, on GitHub's `ubuntu-latest` (4 vCPU), which costs nothing for a public
 repository. A workflow of its own, `benchmark-otel-comparison`, starts only by hand
-(`workflow_dispatch`), so the nightly job is unchanged. It has three jobs, each on a runner of its
+(`workflow_dispatch`), so the scheduled job is unchanged. It has three jobs, each on a runner of its
 own: closed loop, open loop and startup only. All three variants of a job run on the same runner,
 so every comparison is within one machine. With 4 CPUs the harness pins PetClinic to core 0, k6 to
 cores 1 and 2, and Postgres, the collector and the sink to core 3.
@@ -160,7 +160,7 @@ for `otel`:
   three parameters, so the nightly full runs failed at the class listing. `2b1f1cc` fixes it in a
   commit of its own, since the comparison needs it.
 - A variant `otel`, the property `-PotelAgentJar`, and `-Pvariants=none,otel,agent`. The default
-  variants stay `none,agent,agent-baseline`, so the nightly job is unchanged.
+  variants stay `none,agent,agent-baseline`, so the scheduled job is unchanged.
 - The sink and its checks.
 - `-Pload=open`, the calibration of its rate, and its checks.
 - The `benchmark-otel-comparison` workflow.
@@ -168,7 +168,7 @@ for `otel`:
 
 ## Results
 
-A run's raw results are its workflow artifacts, kept 90 days, as for the nightly job, and are not
+A run's raw results are its workflow artifacts, kept 90 days, as for the scheduled job, and are not
 committed. The report, committed below, is the tables per metric with the spread, and a plain statement of where
 Otherlode sits above or below OpenTelemetry, and why. It says plainly that the OpenTelemetry agent
 on its defaults traces every request, which is a different job from Otherlode's counting, and that

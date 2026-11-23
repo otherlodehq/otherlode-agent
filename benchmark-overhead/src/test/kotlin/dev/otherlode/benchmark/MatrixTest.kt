@@ -25,7 +25,7 @@ class MatrixTest {
     }
 
     @Test
-    fun `the default variants leave the nightly job unchanged`() {
+    fun `the default variants leave the scheduled job unchanged`() {
         assertEquals(listOf(Variant.NONE, Variant.AGENT, Variant.AGENT_BASELINE), DEFAULT_VARIANTS)
     }
 

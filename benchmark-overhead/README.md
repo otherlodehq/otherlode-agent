@@ -293,7 +293,7 @@ There is no startup-only open loop. The harness refuses the two together.
 
 ## Run it in CI
 
-The `benchmark-overhead` workflow runs nightly on `master` at 03:17 UTC with the defaults, and by
+The `benchmark-overhead` workflow runs weekly on `master`, on Sundays at 03:17 UTC, with the defaults, and by
 hand (`workflow_dispatch`), which takes `collector_ref` (default `master`), `repeats` (default 6) and
 `startup_repeats` (default 21), and `startup_only` (default false, and `true` skips both configs). It
 runs both configs, and the startup-only job, in parallel on
@@ -302,7 +302,7 @@ summary. Results stay in the run, and the workflow commits nothing. A run waits 
 rather than overlapping it. GitHub disables a public repository's schedule after 60 days without
 activity, and the Actions tab re-enables it.
 
-The `benchmark-otel-comparison` workflow runs only by hand (`workflow_dispatch`), so the nightly job
+The `benchmark-otel-comparison` workflow runs only by hand (`workflow_dispatch`), so the scheduled job
 is unchanged. It takes `collector_ref` (default `master`), `repeats` (default 6), `startup_repeats`
 (default 21), `window_seconds` (default 300), `open_rate_fraction` (default 0.25, passed to the
 open-loop job as `-PopenRateFraction`) and `jobs` (`all`, `closed`, `open` or `startup`, default
