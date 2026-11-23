@@ -57,7 +57,7 @@ The same benchmark also runs the OpenTelemetry Java agent 2.32.0 as a third vari
 
 The fixed-rate row comes from a second run, on commit `9955112`, that held the load at a quarter of the rate PetClinic reached with no agent. PetClinic then had spare CPU, so the latency is the time an agent adds to a request, not time spent in a queue. Startup comes from the startup-only job, with 21 repeats per variant.
 
-Per request, Otherlode's cost lies inside the no-agent variant's own spread, apart from 3.5% more GC pause. What it adds does not grow with traffic: memory, six or seven threads, and startup. The [benchmark's write-up](https://github.com/otherlodehq/otherlode-agent/blob/master/benchmark-overhead/OTEL-COMPARISON.md) has the method and every figure with its spread.
+Per request, Otherlode's cost lies inside the no-agent variant's own spread, apart from 3.5% more GC pause. What it adds does not grow with traffic: memory, six or seven threads, and startup. The benchmark's write-up, on [GitHub](https://github.com/otherlodehq/otherlode-agent/blob/master/benchmark-overhead/OTEL-COMPARISON.md) or [GitLab](https://gitlab.com/otherlodehq/otherlode-agent/-/blob/master/benchmark-overhead/OTEL-COMPARISON.md), has the method and every figure with its spread.
 
 ## What a probe costs per call
 
