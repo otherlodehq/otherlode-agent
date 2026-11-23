@@ -46,7 +46,9 @@ Only GitHub can lift it. Luke chose to wait rather than release by
 hand, which would lose the image's build-provenance attestation.
 Once runs start again: the collector's `scripts/release.sh 0.1.1`, then
 the agent's, then publishing the Sonatype deployment and both draft
-GitHub releases. If the release is cut on a later day, move both
+GitHub releases, then pushing `master` and both tags to the GitLab
+mirror (`git push gitlab origin/master:refs/heads/master v0.1.1` in each
+checkout). If the release is cut on a later day, move both
 changelog dates first.
 
 Known, and left as it is: the testkit waits on a baseline-only instance.
