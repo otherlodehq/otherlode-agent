@@ -39,12 +39,10 @@ to probe (ADR 0030, amended 2026-11-20). A PetClinic rerun read
 `spring-data-jpa` as Used. The server and the collector pin the newest
 bindings, and both changelogs date 0.1.1 to 2026-11-23.
 
-The release waits on GitHub. From 2026-11-20 GitHub has flagged the
-`otherlodehq` org as spam: no workflow run starts in any repo, and
-signed-out visitors cannot see the repos or pull the collector image.
-Only GitHub can lift it. Luke chose to wait rather than release by
-hand, which would lose the image's build-provenance attestation.
-Once runs start again: the collector's `scripts/release.sh 0.1.1`, then
+The release waits on GitHub Actions, which has started no run in the
+org since 2026-11-20. Luke chose to wait rather than release by hand,
+which would lose the image's build-provenance attestation. Once runs
+start again: the collector's `scripts/release.sh 0.1.1`, then
 the agent's, then publishing the Sonatype deployment and both draft
 GitHub releases, then pushing `master` and both tags to the GitLab
 mirror (`git push gitlab origin/master:refs/heads/master v0.1.1` in each
