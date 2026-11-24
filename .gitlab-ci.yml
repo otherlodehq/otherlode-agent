@@ -161,8 +161,9 @@ upload:
       if [ "$code" != 404 ]; then
         echo "an upload of $VERSION has already started, or the marker could not be read (HTTP $code), so this job will not upload."
         echo "If the earlier job's log names a deployment, publish or drop it on central.sonatype.com; its files are in"
-        echo "the package registry under otherlode-agent/$VERSION. If it names none, nothing reached Central: delete the"
-        echo "package otherlode-agent-uploads $VERSION under Deploy, Package registry, then retry this job."
+        echo "the package registry under otherlode-agent/$VERSION. If it names none, check central.sonatype.com for a"
+        echo "deployment of $VERSION and drop any; then delete the package otherlode-agent-uploads $VERSION under Deploy,"
+        echo "Package registry, and retry this job."
         exit 1
       fi
       printf '%s\n' "$CI_JOB_URL" | curl --fail-with-body --silent --show-error -H "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file - "$marker_dir/started"
@@ -173,8 +174,9 @@ upload:
 
       id=$(sed -n "s/.*Nmcp: deployment bundle '\([^']*\)' uploaded\..*/\1/p" upload.log | head -n 1)
       if [ -z "$id" ]; then
-        echo "the log names no deployment, so nothing reached Central. Delete the package otherlode-agent-uploads $VERSION"
-        echo "under Deploy, Package registry, then retry this job."
+        echo "the log names no deployment. Check central.sonatype.com for a deployment of $VERSION and drop any, since a"
+        echo "lost response can leave one; then delete the package otherlode-agent-uploads $VERSION under Deploy,"
+        echo "Package registry, and retry this job."
         exit $(( status == 0 ? 1 : status ))
       fi
       echo "Central Portal deployment: $id"

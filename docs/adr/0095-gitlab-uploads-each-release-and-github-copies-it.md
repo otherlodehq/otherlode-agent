@@ -36,6 +36,6 @@ The signing key, its passphrase and the Central token are protected, masked proj
 - Protected variables reach only protected refs, so `v*` and `rehearsal-*` are protected tags in the GitLab project. The GitHub `release` environment's Central and signing secrets serve only the GitHub rehearsal.
 - On GitHub the 0.1.0 release ran about two runner-hours: three test legs of 24 to 30 minutes, a 35-minute JaCoCo check and a 3-minute upload. On GitLab's medium runner that is a large share of the free tier's monthly compute minutes, so a full rehearsal and a release in one month may not both fit.
 - A new wrapper jar fails the release until its SHA-256 is re-pinned, after a check against Gradle's published wrapper checksums.
-- A `rehearsal-<n>` number must be one the Portal has not seen, since a dropped deployment may keep its version.
+- A rehearsal number must be one the Portal has not seen, since a dropped deployment may keep its version. `rehearsal-<n>` and `rehearsal-<n>-full` upload the same version.
 - The release's CI minutes come from GitLab's free tier, shared with the collector's pipeline.
 - The docs name Central first, then the GitLab release, then the GitHub release.

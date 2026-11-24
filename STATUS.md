@@ -45,7 +45,9 @@ builds its image (collector ADR 0011). Before the first agent release
 there, in the GitLab project: protect the `v*` and `rehearsal-*` tags,
 add the variables `.gitlab-ci.yml` names (protected, masked, scoped to
 the `release` environment), and push a `rehearsal-2` tag (number 1 went
-to the GitHub rehearsal). `rehearsal-<n>-full` also runs the tests, at a
+to the GitHub rehearsal; `rehearsal-<n>` and `rehearsal-<n>-full` share
+a version, so use a number neither form has used). `rehearsal-<n>-full`
+also runs the tests, at a
 large share of the month's free compute minutes. Then: the
 collector's `scripts/release.sh 0.1.1`, then the agent's; publish the
 Central deployment the upload job names, and run the agent pipeline's
