@@ -9,9 +9,9 @@ Decided on 2026-11-24. GitHub flagged the `otherlodehq` org as spam on 2026-11-2
 Central accepts a version once, so one host must do the upload. The GitLab mirror at `gitlab.com/otherlodehq/otherlode-agent` does it. `scripts/release.sh` pushes `master` and the `vX.Y.Z` tag to origin and then to the `gitlab` remote. On the tag, `.gitlab-ci.yml`:
 
 - repeats the guard: the tag equals `gradle.properties`, is no SNAPSHOT, sits on `master` and has a changelog section, and `AUTOMATIC` waits for a published release;
-- runs the suite on JDK 17, 21 and 25 and the JaCoCo check, as CI does;
-- builds and checks the deployment, writes a marker to the project's package registry, then makes the one upload, signed with the release key;
-- stores the jar, its `.asc` and `SHA256SUMS` in the package registry, after checking they are the deployment's copies;
+- runs the suite on JDK 17, 21 and 25 and the JaCoCo check, as CI does, on GitLab's medium runner, which matches the 4-CPU runner GitHub gave the suite;
+- checks the wrapper jar against a pinned SHA-256, builds and checks the deployment, writes a marker to the project's package registry, then makes the one upload, signed with the release key;
+- stores the jar, its `.asc` and `SHA256SUMS` in the package registry, after checking they are the deployment's copies, whenever the upload's log names a deployment, even when the upload then fails;
 - under `USER_MANAGED`, waits for a person to publish the deployment and run `central-check`, which compares Central's files with the stored ones;
 - then creates the GitLab release, with the changelog section and links to the three files.
 
@@ -19,7 +19,9 @@ The release workflow on GitHub uploads nothing. A maintainer runs it by hand on 
 
 The JDKs are pinned by SHA-256: the Temurin 21 image by digest, and 17 and 25 as the tarballs the official images name. Toolchain auto-download is off, so the build never fetches a JDK of its own choosing.
 
-A `rehearsal-<n>` tag uploads `0.0.0-rehearsal.<n>` with no tests, stores its files, and drops the deployment once the Portal validates it. It creates no GitLab release. No branch push starts a pipeline, which keeps CI use to one run per release or rehearsal.
+A `rehearsal-<n>` tag uploads `0.0.0-rehearsal.<n>` with no tests, stores its files, and drops the deployment once the Portal validates it. `rehearsal-<n>-full` runs the tests first. A rehearsal creates no GitLab release. No branch push starts a pipeline, which keeps CI use to one run per release or rehearsal.
+
+The signing key, its passphrase and the Central token are protected, masked project variables scoped to the `release` environment, and only the upload job names that environment. The test jobs, which run downloaded compilers and the code under test, never see them.
 
 ## Considered options
 
@@ -31,7 +33,9 @@ A `rehearsal-<n>` tag uploads `0.0.0-rehearsal.<n>` with no tests, stores its fi
 
 ## Consequences
 
-- The signing key, its passphrase and the Central token are protected variables in the GitLab project. Protected variables reach only protected refs, so `v*` and `rehearsal-*` are protected tags there. The GitHub `release` environment's Central and signing secrets serve only the GitHub rehearsal.
+- Protected variables reach only protected refs, so `v*` and `rehearsal-*` are protected tags in the GitLab project. The GitHub `release` environment's Central and signing secrets serve only the GitHub rehearsal.
+- On GitHub the 0.1.0 release ran about two runner-hours: three test legs of 24 to 30 minutes, a 35-minute JaCoCo check and a 3-minute upload. On GitLab's medium runner that is a large share of the free tier's monthly compute minutes, so a full rehearsal and a release in one month may not both fit.
+- A new wrapper jar fails the release until its SHA-256 is re-pinned, after a check against Gradle's published wrapper checksums.
 - A `rehearsal-<n>` number must be one the Portal has not seen, since a dropped deployment may keep its version.
 - The release's CI minutes come from GitLab's free tier, shared with the collector's pipeline.
 - The docs name Central first, then the GitLab release, then the GitHub release.

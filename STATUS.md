@@ -43,8 +43,10 @@ The release no longer waits on GitHub. GitLab uploads to Central and
 creates the GitLab release (ADR 0095); the collector's GitLab pipeline
 builds its image (collector ADR 0011). Before the first agent release
 there, in the GitLab project: protect the `v*` and `rehearsal-*` tags,
-add the protected variables `.gitlab-ci.yml` names, and push a
-`rehearsal-2` tag (number 1 went to the GitHub rehearsal). Then: the
+add the variables `.gitlab-ci.yml` names (protected, masked, scoped to
+the `release` environment), and push a `rehearsal-2` tag (number 1 went
+to the GitHub rehearsal). `rehearsal-<n>-full` also runs the tests, at a
+large share of the month's free compute minutes. Then: the
 collector's `scripts/release.sh 0.1.1`, then the agent's; publish the
 Central deployment the upload job names, and run the agent pipeline's
 `central-check` job. If the release is cut on a later day, move both

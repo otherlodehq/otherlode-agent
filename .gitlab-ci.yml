@@ -1,20 +1,25 @@
-# A vX.Y.Z tag on the GitLab mirror starts the release: the guard, the suite on every test JDK, one
-# Central Portal upload of the agent and the testkit, and then a GitLab release carrying the jar, its
-# .asc and SHA256SUMS once Central serves them. A rehearsal-<n> tag uploads 0.0.0-rehearsal.<n> with
-# no tests and no GitLab release, and drops it once the Portal has validated it. No branch push runs a
-# pipeline.
+# A vX.Y.Z tag on the GitLab mirror starts the release: the guard, the suite on every test JDK and the
+# JaCoCo check, one Central Portal upload of the agent and the testkit, and then a GitLab release
+# carrying the jar, its .asc and SHA256SUMS once Central serves them. A rehearsal-<n> tag uploads
+# 0.0.0-rehearsal.<n> with no tests and drops it once the Portal has validated it; rehearsal-<n>-full
+# runs the tests first. A rehearsal makes no GitLab release. No branch push runs a pipeline.
 #
-# Project variables, all protected: MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD, SIGNING_KEY_BASE64
-# (the armored secret subkey, base64 on one line) and SIGNING_PASSWORD. CENTRAL_PUBLISHING_TYPE is
-# USER_MANAGED unless the project sets AUTOMATIC. Protected variables reach only protected tags, so
-# v* and rehearsal-* must both be protected.
+# MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD, SIGNING_KEY_BASE64 (the armored signing subkey, base64
+# on one line) and SIGNING_PASSWORD are project variables, protected, masked and scoped to the release
+# environment, which only the upload job uses. Protected variables reach only protected tags, so v* and
+# rehearsal-* must both be protected. CENTRAL_PUBLISHING_TYPE is USER_MANAGED unless the project sets
+# AUTOMATIC.
 
 workflow:
   rules:
     - if: $CI_COMMIT_TAG =~ /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/
+    - if: $CI_COMMIT_TAG =~ /^rehearsal-(0|[1-9][0-9]*)-full$/
+      variables:
+        REHEARSAL: "true"
     - if: $CI_COMMIT_TAG =~ /^rehearsal-(0|[1-9][0-9]*)$/
       variables:
         REHEARSAL: "true"
+        SKIP_TESTS: "true"
 
 variables:
   CENTRAL_PUBLISHING_TYPE: USER_MANAGED
@@ -25,9 +30,12 @@ variables:
 
 default:
   image: eclipse-temurin:21-jdk-noble@sha256:dc333cdac241f073941f043792f2a2f9b790bfe7cd98ef2843c08880986708de
+  timeout: 15m
 
 # Temurin 21 from the image runs Gradle. 17 and 25 are the fixture and test toolchains.
-.jdks:
+.gradle:
+  tags: [saas-linux-medium-amd64]
+  timeout: 2h
   before_script:
     - |
       fetch_jdk() { # version sha256 url
@@ -42,6 +50,8 @@ default:
       fetch_jdk 25 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0 \
         https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
       export JAVA_HOME_17_X64=/opt/jdk17 JAVA_HOME_21_X64="$JAVA_HOME" JAVA_HOME_25_X64=/opt/jdk25
+    # Re-pin only after checking a new wrapper jar against Gradle's published wrapper checksums.
+    - echo "91a239400bb638f36a1795d8fdf7939d532cdc7d794d1119b7261aac158b1e60  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
 
 guard:
   stage: build
@@ -56,7 +66,8 @@ guard:
         echo "the tagged commit $CI_COMMIT_SHA is not on origin/master"; exit 1
       fi
       if [ "${REHEARSAL:-}" = true ]; then
-        version="0.0.0-rehearsal.${CI_COMMIT_TAG#rehearsal-}"
+        n=${CI_COMMIT_TAG#rehearsal-}
+        version="0.0.0-rehearsal.${n%-full}"
         : > release-notes.md
         type=USER_MANAGED
       else
@@ -97,9 +108,9 @@ guard:
 
 test:
   stage: test
-  extends: .jdks
+  extends: .gradle
   rules:
-    - if: $REHEARSAL == "true"
+    - if: $SKIP_TESTS == "true"
       when: never
     - when: on_success
   needs: [guard]
@@ -112,20 +123,21 @@ test:
 
 jacoco-check:
   stage: test
-  extends: .jdks
+  extends: .gradle
   rules:
-    - if: $REHEARSAL == "true"
+    - if: $SKIP_TESTS == "true"
       when: never
     - when: on_success
   needs: [guard]
   script:
     - ./gradlew --init-script gradle/jacoco-check.init.gradle.kts check --no-daemon -Potherlode.testJdk=21 $GRADLE_JDKS
 
-# The deployment is built and checked first. A marker in the package registry, written just before the
-# upload, keeps a retried job from uploading twice.
+# The deployment is built and checked before a marker in the package registry is written, and the marker
+# keeps a retried job from uploading again. Whenever the log names a deployment, its files are kept.
 upload:
   stage: deploy
-  extends: .jdks
+  extends: .gradle
+  environment: release
   needs:
     - guard
     - job: test
@@ -138,28 +150,33 @@ upload:
     - |
       bash -euo pipefail <<'BASH'
       for v in MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD SIGNING_KEY_BASE64 SIGNING_PASSWORD; do
-        [ -n "${!v:-}" ] || { echo "$v is not set: protect the tag $CI_COMMIT_TAG and set the variable, then retry"; exit 1; }
+        [ -n "${!v:-}" ] || { echo "$v is not set for this job: check the tag is protected and the variable is scoped to release"; exit 1; }
       done
       SIGNING_KEY=$(printf '%s' "$SIGNING_KEY_BASE64" | base64 -d)
       export SIGNING_KEY
       ./gradlew verifyPublication --no-daemon -Pversion="$VERSION" $GRADLE_JDKS
 
-      marker="$PACKAGES/otherlode-agent-uploads/$VERSION/started"
-      code=$(curl --silent --output /dev/null --write-out '%{http_code}' -H "JOB-TOKEN: $CI_JOB_TOKEN" "$marker")
+      marker_dir="$PACKAGES/otherlode-agent-uploads/$VERSION"
+      code=$(curl --silent --output /dev/null --write-out '%{http_code}' -H "JOB-TOKEN: $CI_JOB_TOKEN" "$marker_dir/started")
       if [ "$code" != 404 ]; then
         echo "an upload of $VERSION has already started, or the marker could not be read (HTTP $code), so this job will not upload."
-        echo "Finish by hand: publish (or drop) that deployment on central.sonatype.com. The earlier job's artifacts hold its files."
+        echo "If the earlier job's log names a deployment, publish or drop it on central.sonatype.com; its files are in"
+        echo "the package registry under otherlode-agent/$VERSION. If it names none, nothing reached Central: delete the"
+        echo "package otherlode-agent-uploads $VERSION under Deploy, Package registry, then retry this job."
         exit 1
       fi
-      printf '%s\n' "$CI_JOB_URL" | curl --fail-with-body --silent --show-error -H "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file - "$marker"
+      printf '%s\n' "$CI_JOB_URL" | curl --fail-with-body --silent --show-error -H "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file - "$marker_dir/started"
 
+      status=0
       ./gradlew publishAggregationToCentralPortal --no-daemon \
-        -Pversion="$VERSION" -Potherlode.centralPublishingType="$TYPE" $GRADLE_JDKS 2>&1 | tee upload.log
-      BASH
-    - |
-      bash -euo pipefail <<'BASH'
+        -Pversion="$VERSION" -Potherlode.centralPublishingType="$TYPE" $GRADLE_JDKS 2>&1 | tee upload.log || status=$?
+
       id=$(sed -n "s/.*Nmcp: deployment bundle '\([^']*\)' uploaded\..*/\1/p" upload.log | head -n 1)
-      [ -n "$id" ] || { echo "no deployment id in the upload log"; exit 1; }
+      if [ -z "$id" ]; then
+        echo "the log names no deployment, so nothing reached Central. Delete the package otherlode-agent-uploads $VERSION"
+        echo "under Deploy, Package registry, then retry this job."
+        exit $(( status == 0 ? 1 : status ))
+      fi
       echo "Central Portal deployment: $id"
       echo "DEPLOYMENT=$id" > upload.env
 
@@ -176,6 +193,11 @@ upload:
         curl --fail-with-body --silent --show-error -H "JOB-TOKEN: $CI_JOB_TOKEN" \
           --upload-file "$f" "$PACKAGES/otherlode-agent/$VERSION/$(basename "$f")"
       done
+      if [ "$status" != 0 ]; then
+        echo "the upload of deployment $id reported a failure (exit $status). Check it on central.sonatype.com, then"
+        echo "publish or drop it there; do not retry this job."
+        exit "$status"
+      fi
       BASH
     # The Portal drops only a VALIDATED or FAILED deployment.
     - |
@@ -236,11 +258,7 @@ gitlab-release:
     - if: $REHEARSAL == "true"
       when: never
     - when: on_success
-  needs:
-    - guard
-    - upload
-    - job: central-check
-      optional: true
+  needs: [guard, upload, central-check]
   script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends jq >/dev/null
     - |

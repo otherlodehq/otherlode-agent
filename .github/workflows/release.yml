@@ -77,8 +77,11 @@ jobs:
           gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$PRIMARY"
           status=$(gpg --batch --status-fd 1 --verify "release-assets/otherlode-agent-$VERSION.jar.asc" \
             "release-assets/otherlode-agent-$VERSION.jar" 2>/dev/null)
-          echo "$status" | grep -q "^\[GNUPG:\] VALIDSIG $SUBKEY .* $PRIMARY\$" ||
-            { echo "::error::the jar is not signed by the release key"; echo "$status"; exit 1; }
+          # gpg writes GOODSIG only when the signing key is neither expired nor revoked.
+          if ! echo "$status" | grep -q "^\[GNUPG:\] GOODSIG " ||
+            ! echo "$status" | grep -q "^\[GNUPG:\] VALIDSIG $SUBKEY .* $PRIMARY\$"; then
+            echo "::error::the jar is not signed by the release key"; echo "$status"; exit 1
+          fi
           (cd release-assets && sha256sum "otherlode-agent-$VERSION.jar" "otherlode-agent-$VERSION.jar.asc" > SHA256SUMS)
       - name: Create the GitHub release
         env:
