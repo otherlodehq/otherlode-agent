@@ -17,6 +17,8 @@ the section that the release tooling reads.
 - **`sbomPath`**, `otherlode.sbom.path` and `OTHERLODE_SBOM_PATH`, names a CycloneDX JSON file for an application that ships its SBOM outside its jar.
 - **Warnings for settings that do nothing.** The agent logs a `WARNING` for each `OTHERLODE_` environment variable and `otherlode.` system property that names no option, such as `otherlode: ignoring unknown environment variable 'OTHERLODE_SBOM_PTH' (no agent option has that name)`. The line never quotes the value. A property with an empty value, as a `-D` flag with no `=` gives, is counted and never named, since its name may hold the value. So is a property or variable whose name starts with an option's name and goes on past it, such as `otherlode.auth.token:abc`. Each of these cases gets one line with its count. It leaves alone `OTHERLODE_READ_KEY`, the variables that start with `OTHERLODE_COLLECTOR_`, `OTHERLODE_SERVER_` or `OTHERLODE_TESTKIT_`, and the properties that start with `otherlode.testkit.`. It also logs `otherlode: otelBridgeEnabled is true but endpointsEnabled is false, so the OpenTelemetry route bridge stays off` when `otelBridgeEnabled` is true and `endpointsEnabled` is false.
 
+- **A GitLab release.** Each release's jar, its `.asc` signature and `SHA256SUMS` are attached to the release on `gitlab.com/otherlodehq/otherlode-agent`, as well as on GitHub.
+
 ### Fixed
 
 - **A home folder at a drive root.** With `user.home` at the root of a drive, such as `C:\`, the agent wrote every dependency location on that drive with `~` in place of the drive. It now sends them in full.

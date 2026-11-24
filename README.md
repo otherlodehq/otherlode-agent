@@ -57,7 +57,7 @@ count. Results go to `build/results/jmh/results.txt`.
 ## Attach it to an app
 
 Get the agent jar from Maven Central (`dev.otherlode:otherlode-agent`) or the
-GitHub release, and attach it with `-javaagent`, passing `includePackages` at
+release on GitLab or GitHub, and attach it with `-javaagent`, passing `includePackages` at
 minimum. See
 [`docs/site/attach.md`](docs/site/attach.md) for the flag, Gradle, Spring Boot,
 Docker and Kubernetes. [`docs/site/configuration.md`](docs/site/configuration.md)

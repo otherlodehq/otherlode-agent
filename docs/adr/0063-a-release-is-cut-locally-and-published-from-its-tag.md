@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0095
 ---
 
 # A release is cut locally and published from its tag

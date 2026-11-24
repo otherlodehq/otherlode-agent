@@ -1,0 +1,257 @@
+# A vX.Y.Z tag on the GitLab mirror starts the release: the guard, the suite on every test JDK, one
+# Central Portal upload of the agent and the testkit, and then a GitLab release carrying the jar, its
+# .asc and SHA256SUMS once Central serves them. A rehearsal-<n> tag uploads 0.0.0-rehearsal.<n> with
+# no tests and no GitLab release, and drops it once the Portal has validated it. No branch push runs a
+# pipeline.
+#
+# Project variables, all protected: MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD, SIGNING_KEY_BASE64
+# (the armored secret subkey, base64 on one line) and SIGNING_PASSWORD. CENTRAL_PUBLISHING_TYPE is
+# USER_MANAGED unless the project sets AUTOMATIC. Protected variables reach only protected tags, so
+# v* and rehearsal-* must both be protected.
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/
+    - if: $CI_COMMIT_TAG =~ /^rehearsal-(0|[1-9][0-9]*)$/
+      variables:
+        REHEARSAL: "true"
+
+variables:
+  CENTRAL_PUBLISHING_TYPE: USER_MANAGED
+  GRADLE_JDKS: >-
+    -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64
+    -Porg.gradle.java.installations.auto-download=false
+  PACKAGES: $CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic
+
+default:
+  image: eclipse-temurin:21-jdk-noble@sha256:dc333cdac241f073941f043792f2a2f9b790bfe7cd98ef2843c08880986708de
+
+# Temurin 21 from the image runs Gradle. 17 and 25 are the fixture and test toolchains.
+.jdks:
+  before_script:
+    - |
+      fetch_jdk() { # version sha256 url
+        mkdir -p "/opt/jdk$1"
+        wget -q -O "/tmp/jdk$1.tar.gz" "$3"
+        echo "$2  /tmp/jdk$1.tar.gz" | sha256sum -c -
+        tar -xzf "/tmp/jdk$1.tar.gz" -C "/opt/jdk$1" --strip-components 1 --no-same-owner
+        rm "/tmp/jdk$1.tar.gz"
+      }
+      fetch_jdk 17 0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4 \
+        https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz
+      fetch_jdk 25 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0 \
+        https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
+      export JAVA_HOME_17_X64=/opt/jdk17 JAVA_HOME_21_X64="$JAVA_HOME" JAVA_HOME_25_X64=/opt/jdk25
+
+guard:
+  stage: build
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
+    - |
+      bash -euo pipefail <<'BASH'
+      git fetch --no-tags origin master:refs/remotes/origin/master
+      if ! git merge-base --is-ancestor "$CI_COMMIT_SHA" origin/master; then
+        echo "the tagged commit $CI_COMMIT_SHA is not on origin/master"; exit 1
+      fi
+      if [ "${REHEARSAL:-}" = true ]; then
+        version="0.0.0-rehearsal.${CI_COMMIT_TAG#rehearsal-}"
+        : > release-notes.md
+        type=USER_MANAGED
+      else
+        version=$(sed -n 's/^version=//p' gradle.properties)
+        if [ "$CI_COMMIT_TAG" != "v$version" ]; then
+          echo "tag $CI_COMMIT_TAG does not equal v$version from gradle.properties"; exit 1
+        fi
+        case "$version" in
+          *-SNAPSHOT) echo "version $version is a SNAPSHOT"; exit 1 ;;
+        esac
+        section=$(scripts/changelog-section.sh "$version")
+        if ! [[ "$section" =~ [^[:space:]] ]]; then
+          echo "CHANGELOG.md has no non-empty '## [$version]' section"; exit 1
+        fi
+        printf '%s\n' "$section" > release-notes.md
+        type=$CENTRAL_PUBLISHING_TYPE
+        case "$type" in
+          USER_MANAGED) ;;
+          AUTOMATIC)
+            code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 30 \
+              https://repo1.maven.org/maven2/dev/otherlode/otherlode-agent/maven-metadata.xml || echo 000)
+            case "$code" in
+              200) ;;
+              404) echo "no otherlode-agent release is on Central yet, and the first is published by hand: unset CENTRAL_PUBLISHING_TYPE"; exit 1 ;;
+              *) echo "could not read Central's metadata for otherlode-agent (HTTP $code): retry the guard"; exit 1 ;;
+            esac
+            ;;
+          *) echo "CENTRAL_PUBLISHING_TYPE is '$type', not USER_MANAGED or AUTOMATIC"; exit 1 ;;
+        esac
+      fi
+      printf 'VERSION=%s\nTYPE=%s\n' "$version" "$type" > guard.env
+      BASH
+  artifacts:
+    paths: [release-notes.md]
+    reports:
+      dotenv: guard.env
+    expire_in: never
+
+test:
+  stage: test
+  extends: .jdks
+  rules:
+    - if: $REHEARSAL == "true"
+      when: never
+    - when: on_success
+  needs: [guard]
+  parallel:
+    matrix:
+      - TEST_JDK: ["17", "21", "25"]
+  script:
+    - ./gradlew build --no-daemon -Potherlode.testJdk="$TEST_JDK" $GRADLE_JDKS
+    - if [ "$TEST_JDK" = 21 ]; then ./gradlew verifyPublication --no-daemon $GRADLE_JDKS; fi
+
+jacoco-check:
+  stage: test
+  extends: .jdks
+  rules:
+    - if: $REHEARSAL == "true"
+      when: never
+    - when: on_success
+  needs: [guard]
+  script:
+    - ./gradlew --init-script gradle/jacoco-check.init.gradle.kts check --no-daemon -Potherlode.testJdk=21 $GRADLE_JDKS
+
+# The deployment is built and checked first. A marker in the package registry, written just before the
+# upload, keeps a retried job from uploading twice.
+upload:
+  stage: deploy
+  extends: .jdks
+  needs:
+    - guard
+    - job: test
+      optional: true
+    - job: jacoco-check
+      optional: true
+  resource_group: release
+  script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends jq unzip >/dev/null
+    - |
+      bash -euo pipefail <<'BASH'
+      for v in MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD SIGNING_KEY_BASE64 SIGNING_PASSWORD; do
+        [ -n "${!v:-}" ] || { echo "$v is not set: protect the tag $CI_COMMIT_TAG and set the variable, then retry"; exit 1; }
+      done
+      SIGNING_KEY=$(printf '%s' "$SIGNING_KEY_BASE64" | base64 -d)
+      export SIGNING_KEY
+      ./gradlew verifyPublication --no-daemon -Pversion="$VERSION" $GRADLE_JDKS
+
+      marker="$PACKAGES/otherlode-agent-uploads/$VERSION/started"
+      code=$(curl --silent --output /dev/null --write-out '%{http_code}' -H "JOB-TOKEN: $CI_JOB_TOKEN" "$marker")
+      if [ "$code" != 404 ]; then
+        echo "an upload of $VERSION has already started, or the marker could not be read (HTTP $code), so this job will not upload."
+        echo "Finish by hand: publish (or drop) that deployment on central.sonatype.com. The earlier job's artifacts hold its files."
+        exit 1
+      fi
+      printf '%s\n' "$CI_JOB_URL" | curl --fail-with-body --silent --show-error -H "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file - "$marker"
+
+      ./gradlew publishAggregationToCentralPortal --no-daemon \
+        -Pversion="$VERSION" -Potherlode.centralPublishingType="$TYPE" $GRADLE_JDKS 2>&1 | tee upload.log
+      BASH
+    - |
+      bash -euo pipefail <<'BASH'
+      id=$(sed -n "s/.*Nmcp: deployment bundle '\([^']*\)' uploaded\..*/\1/p" upload.log | head -n 1)
+      [ -n "$id" ] || { echo "no deployment id in the upload log"; exit 1; }
+      echo "Central Portal deployment: $id"
+      echo "DEPLOYMENT=$id" > upload.env
+
+      jar="build/libs/otherlode-agent-$VERSION.jar"
+      asc="$jar.asc"
+      zip=build/nmcp/zip/aggregation.zip
+      entry="dev/otherlode/otherlode-agent/$VERSION/otherlode-agent-$VERSION.jar"
+      unzip -p "$zip" "$entry" | cmp - "$jar"
+      unzip -p "$zip" "$entry.asc" | cmp - "$asc"
+      mkdir release-assets
+      cp "$jar" "$asc" release-assets/
+      (cd release-assets && sha256sum "otherlode-agent-$VERSION.jar" "otherlode-agent-$VERSION.jar.asc" > SHA256SUMS)
+      for f in release-assets/*; do
+        curl --fail-with-body --silent --show-error -H "JOB-TOKEN: $CI_JOB_TOKEN" \
+          --upload-file "$f" "$PACKAGES/otherlode-agent/$VERSION/$(basename "$f")"
+      done
+      BASH
+    # The Portal drops only a VALIDATED or FAILED deployment.
+    - |
+      bash -uo pipefail <<'BASH'
+      [ "${REHEARSAL:-}" = true ] || exit 0
+      . ./upload.env
+      api=https://central.sonatype.com/api/v1/publisher
+      token=$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 -w0)
+      auth() { printf 'Authorization: Bearer %s\n' "$token"; }
+      state() {
+        auth | curl --silent --show-error --max-time 60 -X POST -H @- "$api/status?id=$DEPLOYMENT" |
+          jq -r '.deploymentState // "UNKNOWN"' 2>/dev/null
+      }
+      current=UNKNOWN
+      for _ in $(seq 1 90); do
+        current=$(state)
+        case "$current" in VALIDATED | FAILED) break ;; esac
+        sleep 20
+      done
+      echo "state before the drop: $current"
+      auth | curl --fail-with-body --silent --show-error --max-time 60 -X DELETE -H @- "$api/deployment/$DEPLOYMENT" ||
+        { echo "the deployment was not dropped: drop $DEPLOYMENT on central.sonatype.com"; exit 1; }
+      echo "state after the drop: $(state)"
+      [ "$current" = VALIDATED ] || { echo "the Portal did not validate the rehearsal ($current)"; exit 1; }
+      BASH
+  artifacts:
+    paths: [release-assets/, upload.log]
+    reports:
+      dotenv: upload.env
+    expire_in: never
+    when: always
+
+# Under USER_MANAGED this waits for a person: publish the deployment on central.sonatype.com, then run it.
+central-check:
+  stage: deploy
+  rules:
+    - if: $REHEARSAL == "true"
+      when: never
+    - if: $CENTRAL_PUBLISHING_TYPE == "AUTOMATIC"
+      when: on_success
+    - when: manual
+  needs: [guard, upload]
+  script:
+    - |
+      bash -euo pipefail <<'BASH'
+      base="https://repo1.maven.org/maven2/dev/otherlode/otherlode-agent/$VERSION"
+      mkdir central
+      for f in "otherlode-agent-$VERSION.jar" "otherlode-agent-$VERSION.jar.asc"; do
+        code=$(curl --silent --show-error --location --output "central/$f" --write-out '%{http_code}' "$base/$f")
+        [ "$code" = 200 ] || { echo "Central answers $code for $f: publish deployment $DEPLOYMENT, wait for it to be served, then retry"; exit 1; }
+      done
+      (cd central && sha256sum -c --strict ../release-assets/SHA256SUMS)
+      BASH
+
+gitlab-release:
+  stage: .post
+  rules:
+    - if: $REHEARSAL == "true"
+      when: never
+    - when: on_success
+  needs:
+    - guard
+    - upload
+    - job: central-check
+      optional: true
+  script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends jq >/dev/null
+    - |
+      bash -euo pipefail <<'BASH'
+      links=$(for f in "otherlode-agent-$VERSION.jar" "otherlode-agent-$VERSION.jar.asc" SHA256SUMS; do
+        jq -n --arg name "$f" --arg url "$PACKAGES/otherlode-agent/$VERSION/$f" '{name: $name, url: $url, link_type: "package"}'
+      done | jq -s .)
+      jq -n --arg tag "$CI_COMMIT_TAG" --arg name "otherlode-agent $VERSION" --rawfile notes release-notes.md \
+        --argjson links "$links" '{tag_name: $tag, name: $name, description: $notes, assets: {links: $links}}' > release.json
+      curl --fail-with-body --silent --show-error -H "JOB-TOKEN: $CI_JOB_TOKEN" -H 'Content-Type: application/json' \
+        --data @release.json "$CI_API_V4_URL/projects/$CI_PROJECT_ID/releases"
+      echo
+      echo "Release: $CI_PROJECT_URL/-/releases/$CI_COMMIT_TAG"
+      BASH

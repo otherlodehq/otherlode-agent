@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Pushes master and the vX.Y.Z tag to origin and then to the `gitlab` remote, whose pipeline uploads to
+# Central and creates the GitLab release.
 # Needs git, gh (signed in, with access to otherlode-server), buf and jq. `--allow-stale-bindings`
 # skips the check that the server and the collector carry bindings at least as new as the proto,
 # for a schema change nothing reads.
@@ -9,6 +11,7 @@ BSR_SCHEMA='buf.build/otherlode/otherlode'
 SERVER_REPO='otherlodehq/otherlode-server'
 COLLECTOR_REPO='otherlodehq/otherlode-collector'
 AGENT_REPO='otherlodehq/otherlode-agent'
+GITLAB_REPO='otherlodehq/otherlode-agent'
 
 die() {
   echo "release.sh: $*" >&2
@@ -119,6 +122,13 @@ main() {
   [ "$(git rev-parse master)" = "$(git rev-parse origin/master)" ] || die "local master differs from origin/master: pull or push first"
   if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then die "tag $tag already exists locally"; fi
   if [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then die "tag $tag already exists on origin"; fi
+  git remote get-url gitlab >/dev/null 2>&1 || die "no git remote named gitlab"
+  local gitlab_tag
+  gitlab_tag=$(git ls-remote --tags gitlab "refs/tags/$tag") || die "cannot reach the gitlab remote"
+  [ -z "$gitlab_tag" ] || die "tag $tag already exists on gitlab"
+  git fetch --quiet gitlab master || die "cannot fetch master from the gitlab remote"
+  git merge-base --is-ancestor gitlab/master master ||
+    die "gitlab's master has commits that local master lacks: reconcile the mirror first"
   local declared last
   declared=$(sed -n 's/^version=//p' gradle.properties)
   [ "$declared" = "$version-SNAPSHOT" ] ||
@@ -146,6 +156,7 @@ Dry run: no file, commit or tag changed (the fetch updated remote-tracking refs)
   - tag $tag ("otherlode-agent $version") on that commit
   - commit version=${next} as "Begin ${next%-SNAPSHOT}"
   - git push --atomic origin master $tag
+  - git push --atomic gitlab master $tag
 EOT
     return 0
   fi
@@ -159,16 +170,21 @@ EOT
   git commit --quiet -m "Begin ${next%-SNAPSHOT}"
   if ! git push --atomic origin master "$tag"; then
     if [ -n "$(git ls-remote --tags origin "refs/tags/$tag" 2>/dev/null)" ]; then
-      die "the push reported a failure but $tag is on origin, so it went through: check the release workflow, and do not reset"
+      die "the push reported a failure but $tag is on origin, so it went through: run git push --atomic gitlab master $tag, and do not reset"
     fi
     die "the push failed and $tag is not on origin. To undo locally: git tag -d $tag && git reset --hard origin/master"
   fi
+  git push --atomic gitlab master "$tag" ||
+    die "$tag is on origin, but the push to GitLab failed, so nothing is uploaded yet. Retry: git push --atomic gitlab master $tag (if it is rejected as non-fast-forward, reconcile gitlab's master first). Do not reset"
 
   cat <<EOT
 
-Pushed $tag. The release workflow runs at:
-  https://github.com/$AGENT_REPO/actions/workflows/release.yml
-While publishing is USER_MANAGED: publish the deployment on central.sonatype.com, then publish the draft GitHub release.
+Pushed $tag. The GitLab pipeline runs at:
+  https://gitlab.com/$GITLAB_REPO/-/pipelines
+It tests, uploads one Central Portal deployment and names it in the upload job's log. While publishing is
+USER_MANAGED: publish that deployment on central.sonatype.com, then run the pipeline's central-check job,
+which creates the GitLab release once Central serves the jar. The GitHub release comes later, from the
+release workflow run by hand on $tag (Actions, Run workflow, Use workflow from: $tag); it uploads nothing.
 EOT
 }
 

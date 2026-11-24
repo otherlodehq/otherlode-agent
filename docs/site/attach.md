@@ -8,12 +8,13 @@ The agent is a single jar that you attach with the JVM's `-javaagent` flag. It a
 
 ## Get the agent jar
 
-A release publishes one agent jar, `otherlode-agent-<version>.jar`, in two places:
+A release publishes one agent jar, `otherlode-agent-<version>.jar`, in three places:
 
 - Maven Central, as `dev.otherlode:otherlode-agent`. The jar is at `https://repo1.maven.org/maven2/dev/otherlode/otherlode-agent/<version>/otherlode-agent-<version>.jar`.
-- The GitHub release for the same version, which carries the jar, its `.asc` signature, and a `SHA256SUMS` file.
+- The GitLab release for the same version, under `https://gitlab.com/otherlodehq/otherlode-agent/-/releases`. It carries the jar, its `.asc` signature, and a `SHA256SUMS` file.
+- The GitHub release for the same version, under `https://github.com/otherlodehq/otherlode-agent/releases`, with the same three files. It can appear later than the other two.
 
-The two jars are byte for byte the same. The jar is self-contained. It bundles and relocates its own libraries, so they cannot collide with copies on your application's classpath. Keep it out of your application's own classpath and pass it only to `-javaagent`.
+The jars are byte for byte the same. The jar is self-contained. It bundles and relocates its own libraries, so they cannot collide with copies on your application's classpath. Keep it out of your application's own classpath and pass it only to `-javaagent`.
 
 To build the jar from a checkout instead, run `./gradlew build`. The agent jar is `build/libs/otherlode-agent-<version>.jar`. Ignore the `-plain` jar beside it, which has no manifest entry for the agent.
 
