@@ -30,6 +30,15 @@ STATUS's parked "Redaction in the agent", with its trigger).
 
 ## TODO
 
+### In flight: unreachable sites get no probe (ADR 0025, 2026-11-25)
+
+On branch `drop-unreachable-sites`. Landing order: failing pins in the
+branch analysis tests, then the drop reason `UNREACHABLE` with its log
+line, docs row and the removal of the ECJ empty-body gap under "Small
+gaps the landed work left". Then fast-forward master, push to both
+remotes and delete the branch. It ships in the next release.
+
+
 ### 0.1.2: fix the release scripts first
 
 Two gaps in the release process, both found while cutting 0.1.1:

@@ -30,3 +30,13 @@ Those sites get no probe. An inlined copy is recognised from the class's `Source
 ## Amended on 2026-10-03: machinery the agent cannot read
 
 A jump or switch in a suspend-shaped method that is fed by `getfield label` on a continuation class or by the `getCOROUTINE_SUSPENDED` value, and matches none of the shapes above, was kept as an ordinary site. It is an unread shape of family `COROUTINE_MACHINERY` (ADR 0054): probed, counted, and never a finding. All four shapes, both compare forms and the continuation class were identical from kotlinc 1.9.25 to 2.4.20; a suspend lambda's `invokeSuspend` reloads its parameter per state below language version 2.2, which leaves the machinery shapes intact.
+
+## Amended on 2026-11-25: sites no path reaches
+
+A site that no path from the method's entry or from any exception handler reaches gets no probe, with the drop reason `UNREACHABLE`. It can never run, so "never hit" about it is true and gives a person nothing to act on. ECJ 3.46 writes such code for an empty try-with-resources body: a cleanup copy that no exception-table entry points at, whose null check listed as never hit on both sides.
+
+- The test is the reachability the guard analysis already computes. A method with a `jsr` or `ret` subroutine gets no such analysis, so its sites keep their probes.
+- Only a whole site drops. A reachable site's outcomes are reachable too, since reachability here ignores values.
+- The site keeps its place in the numbering, and the per-class drop count and its log line name the new reason, as for every other drop.
+- javac rejects unreachable statements, and kotlinc 2.4 emits no code for statements after `throw`, `return` or `TODO()`. So for Java and Kotlin source the rule removes only code a compiler wrote.
+- Rejected: `FINALLY_COPY` by ECJ's exact empty-body shape, one more shape rule for a rare case that a single reachability test covers for every compiler. Rejected: leaving the site listed, since no run can ever reach it.
