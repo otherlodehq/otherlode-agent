@@ -30,6 +30,16 @@ STATUS's parked "Redaction in the agent", with its trigger).
 
 ## TODO
 
+### In flight: try-with-resources cleanup as FINALLY_COPY (ADR 0046, 2026-11-25)
+
+On branch `twr-finally-copy`. Landing order: a failing pin in
+`RoutineOutcomeTest`, then the fix in `RoutineClassifier` with its
+tests, docs pages and the removal of the gap under "Small gaps the
+landed work left". Then fast-forward master and push to both remotes.
+It ships in the next release. otherlode-server needs no change: it
+takes an outcome as routine when any in-scope run marks it.
+
+
 ### 0.1.2: fix the release scripts first
 
 Two gaps in the release process, both found while cutting 0.1.1:
