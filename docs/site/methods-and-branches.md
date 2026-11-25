@@ -89,7 +89,7 @@ The branch index of an outcome counts every outcome of every site in the class, 
 
 ### Sites that get no probe
 
-The agent leaves a site without a probe when it is not code you wrote, or when the site's method is too large for branch probes. The site keeps its place in the numbering.
+The agent leaves a site without a probe when it is not code you wrote, when no path reaches it, or when the site's method is too large for branch probes. The site keeps its place in the numbering.
 
 | Dropped site | What it is |
 |---|---|
@@ -98,6 +98,7 @@ The agent leaves a site without a probe when it is not code you wrote, or when t
 | String and enum switch lowering | The `hashCode` switch, the `equals` checks that pick a case index, and the null check on the subject. See [Switches](#switches). |
 | A switch's added throwing default | The default that only throws `MatchException`, `IncompatibleClassChangeError` or `NoWhenBranchMatchedException` for an exhaustive switch. |
 | The collision side of a string `when` | In a Kotlin `when` or Scala `match` over strings, the not-equal side of the last `equals` check in a hash bucket. |
+| A site no path reaches | Code that nothing in the method can run, such as the cleanup ECJ writes for an empty try-with-resources body. |
 | A method too large to weave | See [Large methods](#large-methods). |
 | A check a JPA enhancer adds | See [Methods a JPA enhancer adds](#methods-a-jpa-enhancer-adds). |
 
@@ -106,7 +107,7 @@ The agent keeps an inlined copy whose inline function is in scope, and a copy fr
 The agent logs one INFO line on the first flush that finds any dropped site:
 
 ```text
-otherlode: left 41 branch sites in 12 classes without a probe: 30 inlined from out-of-scope code, 6 coroutine machinery, 4 switch lowering, 1 in methods whose branch probes would cross a code-size limit, 0 added by a JPA enhancer
+otherlode: left 41 branch sites in 12 classes without a probe: 30 inlined from out-of-scope code, 6 coroutine machinery, 4 switch lowering, 1 in methods whose branch probes would cross a code-size limit, 0 added by a JPA enhancer, 0 unreachable
 ```
 
 The agent finds an inlined copy through the class's source mapping, which a class compiled without debug information lacks. There, a copy reads as the caller's own code. In a class without a local variable table, the agent cannot recognise the class's own inline functions either. A Kotlin class with no line-number table gets one WARNING:

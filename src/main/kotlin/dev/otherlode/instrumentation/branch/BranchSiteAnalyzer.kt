@@ -933,6 +933,7 @@ object BranchSiteAnalyzer {
             throwingDefaultOrdinalsByMethod,
             unprobedOutcomesByMethod,
         )
+        dropUnreachableSites(sites, instructionsByMethod, droppedOrdinalsByMethod)
         val sizeGuard =
             SizeGuard.apply(sites, classBytes, receivedBytes, methodFilter, droppedOrdinalsByMethod, classReader) { key ->
                 instructionsByMethod[key]?.invoke()?.opcodes
@@ -1196,6 +1197,29 @@ object BranchSiteAnalyzer {
             GeneratedBy.TRAIT_FORWARDER,
             GeneratedBy.CLASS_DELEGATION,
         )
+
+    private fun dropUnreachableSites(
+        sites: MutableList<BranchSite>,
+        instructionsByMethod: Map<Pair<String, String>, () -> MethodInstructions>,
+        droppedOrdinalsByMethod: MutableMap<Pair<String, String>, MutableSet<Int>>,
+    ) {
+        val firstBranchIndexes = KeptBranchSite.firstBranchIndexes(sites)
+        val positionsByMethod = mutableMapOf<Pair<String, String>, MutableList<Int>>()
+        sites.forEachIndexed { position, site ->
+            positionsByMethod.getOrPut(site.methodName to site.methodDescriptor) { mutableListOf() } += position
+        }
+        for ((methodKey, positions) in positionsByMethod) {
+            if (positions.all { sites[it].dropReason != null }) continue
+            val instructions = instructionsByMethod[methodKey]?.invoke() ?: continue
+            val methodFirstIndexes = IntArray(positions.size) { firstBranchIndexes[positions[it]] }
+            val unreachable = GuardAnalysis.unreachableSitePositions(instructions, positions.map { sites[it] }, methodFirstIndexes)
+            for (ordinal in unreachable) {
+                val position = positions[ordinal]
+                sites[position] = sites[position].copy(dropReason = BranchDropReason.UNREACHABLE, condition = emptyList())
+                droppedOrdinalsByMethod.getOrPut(methodKey) { mutableSetOf() } += ordinal
+            }
+        }
+    }
 
     private fun analyzeGuards(
         sites: List<BranchSite>,

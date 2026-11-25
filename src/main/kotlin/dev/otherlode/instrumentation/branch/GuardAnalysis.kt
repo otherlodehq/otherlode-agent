@@ -390,17 +390,8 @@ internal object GuardAnalysis {
         sourceLineOf: (Int) -> SourceLine?,
         isThrowable: (internalName: String) -> Boolean = { false },
     ): MethodGuards? {
-        if (instructions.hasSubroutine) return null
         val realCount = instructions.size
-        if (realCount == 0) return null
-        val siteOrdinals = IntArray(sites.size)
-        var found = 0
-        for (ordinal in 0 until realCount) {
-            if (!instructions.isTrackedSite(ordinal)) continue
-            if (found == sites.size) return null
-            siteOrdinals[found++] = ordinal
-        }
-        if (found != sites.size) return null
+        val siteOrdinals = siteOrdinalsOf(instructions, sites.size) ?: return null
 
         val graph = Graph(instructions, sites, siteOrdinals, firstBranchIndexes)
         val dominance = Dominance(graph.successors, entry = 0, firstOutcomeNode = realCount)
@@ -433,11 +424,43 @@ internal object GuardAnalysis {
         return MethodGuards(siteGuards, instructionGuards)
     }
 
+    fun unreachableSitePositions(
+        instructions: MethodInstructions,
+        sites: List<BranchSite>,
+        firstBranchIndexes: IntArray,
+    ): List<Int> {
+        val siteOrdinals = siteOrdinalsOf(instructions, sites.size) ?: return emptyList()
+        val graph = Graph(instructions, sites, siteOrdinals, firstBranchIndexes, everyCoroutineState = true)
+        val nodeCount = graph.successors.size
+        val roots = (listOf(0) + instructions.tryCatches.map { it.handler }).distinct().toIntArray()
+        val rooted = Array(nodeCount + 1) { if (it < nodeCount) graph.successors[it] else roots }
+        val dominance = Dominance(rooted, entry = nodeCount, firstOutcomeNode = instructions.size)
+        return sites.indices.filter { sites[it].dropReason == null && !dominance.isReachable(siteOrdinals[it]) }
+    }
+
+    private fun siteOrdinalsOf(
+        instructions: MethodInstructions,
+        siteCount: Int,
+    ): IntArray? {
+        if (instructions.hasSubroutine) return null
+        val realCount = instructions.size
+        if (realCount == 0) return null
+        val siteOrdinals = IntArray(siteCount)
+        var found = 0
+        for (ordinal in 0 until realCount) {
+            if (!instructions.isTrackedSite(ordinal)) continue
+            if (found == siteCount) return null
+            siteOrdinals[found++] = ordinal
+        }
+        return if (found == siteCount) siteOrdinals else null
+    }
+
     internal class Graph(
         instructions: MethodInstructions,
         sites: List<BranchSite>,
         siteOrdinals: IntArray,
         firstBranchIndexes: IntArray,
+        private val everyCoroutineState: Boolean = false,
     ) {
         val realCount = instructions.size
 
@@ -508,7 +531,7 @@ internal object GuardAnalysis {
         ): IntArray {
             val targets = instructions.targets[ordinal]!!
             val caseDefaults = instructions.caseDefaults[ordinal]
-            if (site.dropReason == BranchDropReason.COROUTINE_MACHINERY && caseDefaults != null) {
+            if (!everyCoroutineState && site.dropReason == BranchDropReason.COROUTINE_MACHINERY && caseDefaults != null) {
                 return validDistinct(intArrayOf(targets[1]))
             }
             if (site.dropReason != null) return plainSuccessors(instructions, ordinal)

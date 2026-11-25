@@ -1021,12 +1021,13 @@ class OtherlodeInstrumentation(
         val switchLowering = dropsByReason[BranchDropReason.SWITCH_LOWERING] ?: 0
         val sizeGuard = dropsByReason[BranchDropReason.SIZE_GUARD] ?: 0
         val jpaWeaving = dropsByReason[BranchDropReason.JPA_WEAVING] ?: 0
+        val unreachable = dropsByReason[BranchDropReason.UNREACHABLE] ?: 0
         log.log(
             Level.DEBUG,
             "otherlode: $typeName left $total branch sites without a probe: " +
                 "$inlinedOutOfScope inlined from out-of-scope code, $coroutineMachinery coroutine machinery, " +
                 "$switchLowering switch lowering, $sizeGuard in methods whose branch probes would cross a code-size limit, " +
-                "$jpaWeaving added by a JPA enhancer",
+                "$jpaWeaving added by a JPA enhancer, $unreachable unreachable",
         )
     }
 

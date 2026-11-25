@@ -409,7 +409,7 @@ otherlode: could not read com.acme.shop.Cart's bytecode; any method of it that i
 
 The agent could not read the class's bytes from its loader or from the bytes it received. Its methods still count, with less detail. If you see this for ordinary classes, report the class and its loader.
 
-After the first flush, one INFO line counts the branch sites left without a probe across the process, split by reason: inlined from code outside your include rules, coroutine machinery, switch lowering, code-size limits, and checks a JPA enhancer adds. [Methods and branches](methods-and-branches) says what the agent leaves out.
+After the first flush, one INFO line counts the branch sites left without a probe across the process, split by reason: inlined from code outside your include rules, coroutine machinery, switch lowering, code-size limits, checks a JPA enhancer adds, and sites no path reaches. [Methods and branches](methods-and-branches) says what the agent leaves out.
 
 ## A method a framework calls reads as uncalled
 

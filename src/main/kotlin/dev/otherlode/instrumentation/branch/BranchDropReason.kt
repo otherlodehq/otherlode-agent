@@ -33,4 +33,10 @@ enum class BranchDropReason {
      * method keeps its other probes.
      */
     JPA_WEAVING,
+
+    /**
+     * No path from the method's entry or from an exception handler reaches the site, taking every target of
+     * every jump and switch.
+     */
+    UNREACHABLE,
 }
