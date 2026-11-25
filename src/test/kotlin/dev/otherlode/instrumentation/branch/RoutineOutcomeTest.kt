@@ -238,6 +238,194 @@ class RoutineOutcomeTest {
     }
 
     @Test
+    fun `an ECJ cleanup copy no exception-table entry reaches gets no probe and the other sites keep their kinds and numbers`() {
+        val cleanup = listOf(FINALLY_COPY, FINALLY_COPY)
+        val normal = listOf(NULL_DEFAULT, NONE)
+        for (debugFlag in listOf("-g", "-g:none")) {
+            val ecj = ecjAnalysis(debugFlag)
+            for (
+            (method, keptKinds) in
+            listOf(
+                "emptyBody" to listOf(normal, cleanup, cleanup),
+                "emptyTwo" to listOf(normal, normal, cleanup, cleanup, cleanup, cleanup, cleanup),
+            )
+            ) {
+                val sites = ecj.sites.filter { it.methodName == method }
+                val dead = sites.filter { it.dropReason == BranchDropReason.UNREACHABLE }
+                assertEquals(1, dead.size, "$debugFlag $method")
+                assertEquals(sites.first().siteIndex + 1, dead.single().siteIndex, "$debugFlag $method")
+                assertEquals(sites.size - 1, ecj.keptSites.count { it.site.methodName == method }, "$debugFlag $method")
+                assertTrue(sites.filter { it !== dead.single() }.all { it.dropReason == null }, "$debugFlag $method")
+                assertEquals(keptKinds, kinds(ecj, method), "$debugFlag $method")
+                assertEquals(
+                    sites.map { it.siteIndex }.filter { it != dead.single().siteIndex },
+                    ecj.keptSites.filter { it.site.methodName == method }.map { it.site.siteIndex },
+                    "$debugFlag $method",
+                )
+                assertEquals(setOf(1), ecj.droppedOrdinalsOf(method, sites.first().methodDescriptor), "$debugFlag $method")
+            }
+        }
+    }
+
+    private fun recordedInstructions(classBytes: ByteArray): MethodInstructions {
+        var recorded: (() -> MethodInstructions)? = null
+        ClassReader(classBytes).accept(
+            object : ClassVisitor(Opcodes.ASM9) {
+                override fun visitMethod(
+                    access: Int,
+                    name: String,
+                    descriptor: String,
+                    signature: String?,
+                    exceptions: Array<out String>?,
+                ): MethodVisitor? =
+                    if (name != "m") {
+                        null
+                    } else {
+                        InstructionRecorder({ object : MethodVisitor(Opcodes.ASM9) {} }) { recorded = it }
+                    }
+            },
+            0,
+        )
+        return recorded!!.invoke()
+    }
+
+    private fun methodM(body: (MethodVisitor) -> Unit): ByteArray {
+        val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "com/example/target/ReachabilityTarget", null, "java/lang/Object", null)
+        val method = writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "m", "(I)I", null, null)
+        method.visitCode()
+        body(method)
+        method.visitMaxs(0, 0)
+        method.visitEnd()
+        writer.visitEnd()
+        return writer.toByteArray()
+    }
+
+    @Test
+    fun `a site in a coroutine resume state is reachable although the guard analysis follows only the first state`() {
+        val bytes =
+            methodM { m ->
+                val first = Label()
+                val resume = Label()
+                val default = Label()
+                val taken = Label()
+                m.visitVarInsn(Opcodes.ILOAD, 0)
+                m.visitTableSwitchInsn(0, 1, default, first, resume)
+                m.visitLabel(first)
+                m.visitInsn(Opcodes.ICONST_0)
+                m.visitInsn(Opcodes.IRETURN)
+                m.visitLabel(resume)
+                m.visitVarInsn(Opcodes.ILOAD, 0)
+                m.visitJumpInsn(Opcodes.IFEQ, taken)
+                m.visitInsn(Opcodes.ICONST_1)
+                m.visitInsn(Opcodes.IRETURN)
+                m.visitLabel(taken)
+                m.visitInsn(Opcodes.ICONST_2)
+                m.visitInsn(Opcodes.IRETURN)
+                m.visitLabel(default)
+                m.visitInsn(Opcodes.ICONST_3)
+                m.visitInsn(Opcodes.IRETURN)
+            }
+        val sites =
+            listOf(
+                BranchSite("m", "(I)I", -1, 0, outcomeCount = 3, dropReason = BranchDropReason.COROUTINE_MACHINERY, isSwitch = true),
+                BranchSite("m", "(I)I", -1, 1),
+            )
+        val unreachable =
+            GuardAnalysis.unreachableSitePositions(
+                recordedInstructions(bytes),
+                sites,
+                KeptBranchSite.firstBranchIndexes(sites),
+            )
+        assertEquals(emptyList(), unreachable)
+    }
+
+    @Test
+    fun `a site in a handler whose protected code is dead keeps its probe`() {
+        val bytes =
+            methodM { m ->
+                val start = Label()
+                val end = Label()
+                val handler = Label()
+                val taken = Label()
+                m.visitTryCatchBlock(start, end, handler, null)
+                m.visitInsn(Opcodes.ICONST_0)
+                m.visitInsn(Opcodes.IRETURN)
+                m.visitLabel(start)
+                m.visitInsn(Opcodes.ICONST_1)
+                m.visitLabel(end)
+                m.visitInsn(Opcodes.IRETURN)
+                m.visitLabel(handler)
+                m.visitVarInsn(Opcodes.ASTORE, 1)
+                m.visitVarInsn(Opcodes.ILOAD, 0)
+                m.visitJumpInsn(Opcodes.IFEQ, taken)
+                m.visitInsn(Opcodes.ICONST_2)
+                m.visitInsn(Opcodes.IRETURN)
+                m.visitLabel(taken)
+                m.visitInsn(Opcodes.ICONST_3)
+                m.visitInsn(Opcodes.IRETURN)
+            }
+        val sites = listOf(BranchSite("m", "(I)I", -1, 0))
+        val unreachable =
+            GuardAnalysis.unreachableSitePositions(
+                recordedInstructions(bytes),
+                sites,
+                KeptBranchSite.firstBranchIndexes(sites),
+            )
+        assertEquals(emptyList(), unreachable)
+    }
+
+    @Test
+    fun `sites a compiler leaves reachable keep their probes`() {
+        for ((language, analysis) in listOf("kotlin" to kotlin, "java" to java)) {
+            assertTrue(analysis.sites.none { it.dropReason == BranchDropReason.UNREACHABLE }, language)
+            assertTrue(analysis.sites.isNotEmpty(), language)
+        }
+        for (debugFlag in listOf("-g", "-g:none")) {
+            val ecj = ecjAnalysis(debugFlag)
+            val reachable = ecj.sites.filter { !it.methodName.startsWith("empty") }
+            assertTrue(reachable.none { it.dropReason == BranchDropReason.UNREACHABLE }, debugFlag)
+            assertEquals(5, reachable.count { it.methodName == "basic" }, debugFlag)
+        }
+    }
+
+    @Test
+    fun `a method with a subroutine keeps its sites, reachable or not`() {
+        val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
+        writer.visit(Opcodes.V1_5, Opcodes.ACC_PUBLIC, "com/example/target/RoutineSubroutineTarget", null, "java/lang/Object", null)
+        val method = writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "withSubroutine", "(I)I", null, null)
+        val subroutine = Label()
+        val reachableTaken = Label()
+        val deadTaken = Label()
+        method.visitCode()
+        method.visitVarInsn(Opcodes.ILOAD, 0)
+        method.visitJumpInsn(Opcodes.IFEQ, reachableTaken)
+        method.visitJumpInsn(Opcodes.JSR, subroutine)
+        method.visitLabel(reachableTaken)
+        method.visitInsn(Opcodes.ICONST_0)
+        method.visitInsn(Opcodes.IRETURN)
+        method.visitLabel(subroutine)
+        method.visitVarInsn(Opcodes.ASTORE, 1)
+        method.visitVarInsn(Opcodes.RET, 1)
+        method.visitVarInsn(Opcodes.ILOAD, 0)
+        method.visitJumpInsn(Opcodes.IFEQ, deadTaken)
+        method.visitInsn(Opcodes.ICONST_1)
+        method.visitInsn(Opcodes.IRETURN)
+        method.visitLabel(deadTaken)
+        method.visitInsn(Opcodes.ICONST_2)
+        method.visitInsn(Opcodes.IRETURN)
+        method.visitMaxs(0, 0)
+        method.visitEnd()
+        writer.visitEnd()
+
+        val result = analysis(writer.toByteArray())
+
+        assertEquals(2, result.sites.size)
+        assertTrue(result.sites.all { it.dropReason == null }, "${result.sites}")
+        assertEquals(2, result.keptSites.size)
+    }
+
+    @Test
     fun `every ECJ merge and cleanup site is a finally copy and the normal path keeps its null default`() {
         val cleanup = listOf(FINALLY_COPY, FINALLY_COPY)
         val normal = listOf(NULL_DEFAULT, NONE)
@@ -364,6 +552,16 @@ class RoutineOutcomeTest {
                 public int twoResources(StringReader first, StringReader second) throws Exception {
                     try (StringReader a = first; StringReader b = second) {
                         return a.read() + b.read();
+                    }
+                }
+
+                public void emptyBody(StringReader reader) throws Exception {
+                    try (StringReader resource = reader) {
+                    }
+                }
+
+                public void emptyTwo(StringReader first, StringReader second) throws Exception {
+                    try (StringReader a = first; StringReader b = second) {
                     }
                 }
 

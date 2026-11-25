@@ -2540,9 +2540,22 @@ class ExportSchedulerTest {
         val summary = records.single { it.message.contains("branch sites") }
         assertEquals(
             "otherlode: left 3 branch sites in 1 classes without a probe: 0 inlined from out-of-scope code, 0 coroutine machinery, " +
-                "0 switch lowering, 0 in methods whose branch probes would cross a code-size limit, 3 added by a JPA enhancer",
+                "0 switch lowering, 0 in methods whose branch probes would cross a code-size limit, 3 added by a JPA enhancer, 0 unreachable",
             summary.message,
         )
+    }
+
+    @Test
+    fun `the first-flush INFO summary counts the sites no path reaches`() {
+        val branchDropCounts = BranchDropCounts()
+        branchDropCounts.record(mapOf(BranchDropReason.UNREACHABLE to 2))
+        val scheduler =
+            ExportScheduler(config, resource, ProbeRegistry(), EndpointRegistry(), RecordingExporter(), branchDropCounts = branchDropCounts)
+
+        val records = captureLogRecords(ExportScheduler::class.java.name) { scheduler.flush() }
+
+        val summary = records.single { it.message.contains("branch sites") }
+        assertTrue(summary.message.endsWith("0 added by a JPA enhancer, 2 unreachable"), summary.message)
     }
 
     @Test
