@@ -24,7 +24,7 @@ The `-javaagent` flag takes the jar's path, then `=`, then the agent's options a
 
 ```bash
 java \
-	-javaagent:/opt/otherlode/otherlode-agent-0.1.0.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://collector.example.com \
+	-javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://collector.example.com \
 	-jar shop.jar
 ```
 
@@ -38,7 +38,7 @@ For a project that uses the `application` plugin, add the flag to `run`:
 
 ```kotlin
 tasks.named<JavaExec>("run") {
-	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.0.jar=includePackages=com.acme.shop")
+	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=includePackages=com.acme.shop")
 }
 ```
 
@@ -46,7 +46,7 @@ To add the flag to the start scripts that `installDist` produces, set `applicati
 
 ```kotlin
 tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
-	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.0.jar=includePackages=com.acme.shop")
+	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=includePackages=com.acme.shop")
 }
 ```
 
@@ -57,7 +57,7 @@ To attach the agent to your tests, see [the testkit](testkit).
 Run the fat jar with the flag before `-jar`:
 
 ```bash
-java -javaagent:/opt/otherlode/otherlode-agent-0.1.0.jar=includePackages=com.acme.shop -jar shop.jar
+java -javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=includePackages=com.acme.shop -jar shop.jar
 ```
 
 Choose `includePackages` from your own code's package, not from the Spring Boot launcher's. The agent reads the nested jars under `BOOT-INF/lib` itself, so you add nothing to the fat jar.
@@ -67,7 +67,7 @@ Choose `includePackages` from your own code's package, not from the Spring Boot 
 An image usually starts the JVM through a script or an entrypoint you would rather not edit. Set `JAVA_TOOL_OPTIONS` instead. Every JVM reads it at startup, and it can carry a `-javaagent` flag:
 
 ```dockerfile
-COPY otherlode-agent-0.1.0.jar /opt/otherlode/otherlode-agent.jar
+COPY otherlode-agent-0.1.1.jar /opt/otherlode/otherlode-agent.jar
 ENV JAVA_TOOL_OPTIONS="-javaagent:/opt/otherlode/otherlode-agent.jar"
 ```
 
@@ -131,7 +131,7 @@ The agent sends one batch every 60 seconds by default, starting at a random poin
 To disable the agent without rebuilding anything, set the `OTHERLODE_ENABLED` environment variable to `false`:
 
 ```bash
-OTHERLODE_ENABLED=false java -javaagent:/opt/otherlode/otherlode-agent-0.1.0.jar=includePackages=com.acme.shop -jar shop.jar
+OTHERLODE_ENABLED=false java -javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=includePackages=com.acme.shop -jar shop.jar
 ```
 
 The agent logs this line at INFO, instruments no class and sends nothing:

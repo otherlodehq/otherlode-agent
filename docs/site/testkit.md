@@ -22,8 +22,8 @@ In a Gradle build, resolve the agent jar through a configuration of its own, so 
 val otherlodeAgent by configurations.creating { isTransitive = false }
 
 dependencies {
-	testImplementation("dev.otherlode:otherlode-testkit:0.1.0")
-	otherlodeAgent("dev.otherlode:otherlode-agent:0.1.0")
+	testImplementation("dev.otherlode:otherlode-testkit:0.1.1")
+	otherlodeAgent("dev.otherlode:otherlode-agent:0.1.1")
 }
 
 tasks.test {
@@ -181,7 +181,7 @@ The extension's collector accepts payloads from one agent instance only. A test 
 OtherlodeTestCollector.start().use { collector ->
 	val child = ProcessBuilder(
 		"java",
-		"-javaagent:/path/to/otherlode-agent-0.1.0.jar=" +
+		"-javaagent:/path/to/otherlode-agent-0.1.1.jar=" +
 			"includePackages=com.acme,flushIntervalSeconds=1,exportUrl=${collector.exportUrl}",
 		"-jar", "app.jar",
 	).inheritIO().start()
