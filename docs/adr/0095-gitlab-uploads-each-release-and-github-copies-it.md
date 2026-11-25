@@ -4,7 +4,7 @@ status: accepted, amends ADR 0063
 
 # GitLab uploads each release, and GitHub copies it
 
-Decided on 2026-11-24. GitHub flagged the `otherlodehq` org as spam on 2026-11-20, and since then no Actions run starts and signed-out visitors cannot see the repositories. The agent's release ran only on Actions, so 0.1.1 could not be published.
+Decided on 2026-11-24. Since 2026-11-20 GitHub Actions has started no run in the `otherlodehq` org, and GitHub does not serve its repositories to signed-out visitors. The agent's release ran only on Actions, so 0.1.1 could not be published.
 
 Central accepts a version once, so one host must do the upload. The GitLab mirror at `gitlab.com/otherlodehq/otherlode-agent` does it. `scripts/release.sh` pushes `master` and the `vX.Y.Z` tag to origin and then to the `gitlab` remote. On the tag, `.gitlab-ci.yml`:
 
