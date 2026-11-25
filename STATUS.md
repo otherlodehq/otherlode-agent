@@ -43,9 +43,9 @@ Two gaps in the release process, both found while cutting 0.1.1:
   independent review.
 - **Docs examples keep the old version.** Neither release script changes
   the version in the `docs/site` examples (`attach.md` and `testkit.md`
-  here, `monitoring.md` in the collector), or in otherlode.dev's
-  `src/lib/site.ts` and quickstart. 0.1.1 fixed them by hand after the
-  release. A `release.sh` check or a runbook step should catch an example
+  here, `monitoring.md` in the collector), or `agentVersion` in
+  otherlode.dev's `src/lib/site.ts`, which its home page and quickstart
+  take. 0.1.1 fixed them by hand after the release. A `release.sh` check or a runbook step should catch an example
   that names an older version. The troubleshooting example of a 0.1.0
   and 0.2.0 mismatch is meant to stay.
 
