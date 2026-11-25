@@ -13,6 +13,8 @@ internal class RoutineClassifier(
 
     private val finallyHandlers: List<Int> by lazy { findFinallyHandlers() }
 
+    private val resourceCleanupSites: Set<Int> by lazy { findResourceCleanupSites() }
+
     private val handlingCatches: List<TryCatch> by lazy {
         instructions.tryCatches.filter { it.type != null && !alwaysThrows(it.handler) }
     }
@@ -26,6 +28,7 @@ internal class RoutineClassifier(
         outcomeNode: Int,
         offset: Int,
     ): RoutineKind {
+        if (siteOrdinal in resourceCleanupSites) return RoutineKind.FINALLY_COPY
         if (inFinallyHandler(siteOrdinal) && hasNormalPathTwin(siteOrdinal)) return RoutineKind.FINALLY_COPY
         if (!dominance.isReachable(outcomeNode)) return RoutineKind.NONE
         val path = walk(outcomeNode, isNullSide = nullSide(siteOrdinal) == offset)
@@ -34,6 +37,123 @@ internal class RoutineClassifier(
             path.nullDefault -> RoutineKind.NULL_DEFAULT
             else -> RoutineKind.NONE
         }
+    }
+
+    private fun findResourceCleanupSites(): Set<Int> {
+        val sites = HashSet<Int>()
+        val merges = ArrayList<TryCatch>()
+        val handlers = instructions.tryCatches.map { it.handler }.distinct()
+        for (handler in handlers) {
+            javacCleanup(handler)?.let { sites += it }
+        }
+        for (tryCatch in instructions.tryCatches) {
+            if (tryCatch.type != null) continue
+            val mergeSites = ecjMerge(tryCatch.handler) ?: continue
+            sites += mergeSites
+            merges += tryCatch
+        }
+        for (tryCatch in instructions.tryCatches) {
+            if (tryCatch.type != null) continue
+            val caught = slotAt(tryCatch.handler, Opcodes.ASTORE) ?: continue
+            val enclosed =
+                merges.any { merge ->
+                    tryCatch.handler in merge.start until merge.end && slotAt(merge.handler + 1, Opcodes.ALOAD) == caught
+                }
+            if (enclosed) ecjCleanup(tryCatch.handler)?.let { sites += it }
+        }
+        return sites
+    }
+
+    private fun opcodeAt(ordinal: Int): Int = if (ordinal in 0 until realCount) instructions.opcodes[ordinal] else -1
+
+    private fun slotAt(
+        ordinal: Int,
+        opcode: Int,
+    ): Int? = if (opcodeAt(ordinal) == opcode) instructions.operands[ordinal] as? Int else null
+
+    private fun targetAt(
+        ordinal: Int,
+        opcode: Int,
+    ): Int? = if (opcodeAt(ordinal) == opcode) instructions.targets[ordinal]?.singleOrNull() else null
+
+    private fun isClose(ordinal: Int): Boolean {
+        val opcode = opcodeAt(ordinal)
+        if (opcode != Opcodes.INVOKEVIRTUAL && opcode != Opcodes.INVOKEINTERFACE) return false
+        val called = instructions.operands[ordinal] as? CalledMethod ?: return false
+        return called.name == "close" && called.descriptor == "()V"
+    }
+
+    private fun isAddSuppressed(ordinal: Int): Boolean {
+        if (opcodeAt(ordinal) != Opcodes.INVOKEVIRTUAL) return false
+        val called = instructions.operands[ordinal] as? CalledMethod ?: return false
+        return called.owner == THROWABLE && called.name == "addSuppressed" && called.descriptor == "(Ljava/lang/Throwable;)V"
+    }
+
+    private fun javacCleanup(handler: Int): List<Int>? {
+        if (instructions.tryCatches.none { it.handler == handler && it.type == THROWABLE }) return null
+        val caught = slotAt(handler, Opcodes.ASTORE) ?: return null
+        val resource = slotAt(handler + 1, Opcodes.ALOAD) ?: return null
+        val rejoin = targetAt(handler + 2, Opcodes.IFNULL) ?: return null
+        if (slotAt(handler + 3, Opcodes.ALOAD) != resource || !isClose(handler + 4)) return null
+        if (targetAt(handler + 5, Opcodes.GOTO) != rejoin) return null
+        val suppressor = handler + 6
+        val stored = slotAt(suppressor, Opcodes.ASTORE) ?: return null
+        if (slotAt(suppressor + 1, Opcodes.ALOAD) != caught ||
+            slotAt(suppressor + 2, Opcodes.ALOAD) != stored ||
+            !isAddSuppressed(suppressor + 3) ||
+            rejoin != suppressor + 4 ||
+            slotAt(rejoin, Opcodes.ALOAD) != caught ||
+            opcodeAt(rejoin + 1) != Opcodes.ATHROW
+        ) {
+            return null
+        }
+        val covered =
+            instructions.tryCatches.any {
+                it.type == THROWABLE && it.handler == suppressor && it.start == handler + 3 && it.end == handler + 5
+            }
+        return if (covered) listOf(handler + 2) else null
+    }
+
+    private fun ecjMerge(handler: Int): List<Int>? {
+        val saved = slotAt(handler, Opcodes.ASTORE) ?: return null
+        val pending = slotAt(handler + 1, Opcodes.ALOAD) ?: return null
+        val adopt = targetAt(handler + 2, Opcodes.IFNONNULL) ?: return null
+        val joined = targetAt(handler + 5, Opcodes.GOTO) ?: return null
+        val matches =
+            adopt == handler + 6 &&
+                slotAt(handler + 3, Opcodes.ALOAD) == saved &&
+                slotAt(handler + 4, Opcodes.ASTORE) == pending &&
+                slotAt(handler + 6, Opcodes.ALOAD) == pending &&
+                slotAt(handler + 7, Opcodes.ALOAD) == saved &&
+                targetAt(handler + 8, Opcodes.IF_ACMPEQ) == joined &&
+                slotAt(handler + 9, Opcodes.ALOAD) == pending &&
+                slotAt(handler + 10, Opcodes.ALOAD) == saved &&
+                isAddSuppressed(handler + 11) &&
+                joined == handler + 12
+        if (!matches) return null
+        val sites = mutableListOf(handler + 2, handler + 8)
+        var at = joined
+        while (true) {
+            val resource = slotAt(at, Opcodes.ALOAD)
+            if (resource == null || targetAt(at + 1, Opcodes.IFNULL) != at + 4) break
+            if (slotAt(at + 2, Opcodes.ALOAD) != resource || !isClose(at + 3)) return null
+            sites += at + 1
+            at += 4
+        }
+        return if (slotAt(at, Opcodes.ALOAD) == pending && opcodeAt(at + 1) == Opcodes.ATHROW) sites else null
+    }
+
+    private fun ecjCleanup(handler: Int): List<Int>? {
+        val caught = slotAt(handler, Opcodes.ASTORE) ?: return null
+        val resource = slotAt(handler + 1, Opcodes.ALOAD) ?: return null
+        val rejoin = targetAt(handler + 2, Opcodes.IFNULL) ?: return null
+        val matches =
+            slotAt(handler + 3, Opcodes.ALOAD) == resource &&
+                isClose(handler + 4) &&
+                rejoin == handler + 5 &&
+                slotAt(rejoin, Opcodes.ALOAD) == caught &&
+                opcodeAt(rejoin + 1) == Opcodes.ATHROW
+        return if (matches) listOf(handler + 2) else null
     }
 
     private fun inFinallyHandler(ordinal: Int): Boolean = finallyHandlers.any { dominance.dominates(it, ordinal) }
@@ -310,6 +430,7 @@ internal class RoutineClassifier(
         const val STRING_BUILDER = "java/lang/StringBuilder"
         const val STRING = "java/lang/String"
         const val OBJECT = "java/lang/Object"
+        const val THROWABLE = "java/lang/Throwable"
 
         const val LEAD_UP = 4
 

@@ -473,7 +473,7 @@ Why a kept branch outcome is real but not worth a person's time when it never ru
 |---|---|
 | `NULL_DEFAULT` | The null side of a null check whose path calls nothing before it rejoins the other side or leaves the method. |
 | `THROW_ONLY` | A path that only builds an exception and throws it. |
-| `FINALLY_COPY` | An outcome inside the exception-path copy of a `finally` body. |
+| `FINALLY_COPY` | An outcome inside the exception-path copy of a `finally` body, or inside the cleanup the compiler writes for try-with-resources. |
 
 ### UnreadShape
 

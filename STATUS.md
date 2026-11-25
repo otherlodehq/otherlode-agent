@@ -30,16 +30,6 @@ STATUS's parked "Redaction in the agent", with its trigger).
 
 ## TODO
 
-### In flight: try-with-resources cleanup as FINALLY_COPY (ADR 0046, 2026-11-25)
-
-On branch `twr-finally-copy`. Landing order: a failing pin in
-`RoutineOutcomeTest`, then the fix in `RoutineClassifier` with its
-tests, docs pages and the removal of the gap under "Small gaps the
-landed work left". Then fast-forward master and push to both remotes.
-It ships in the next release. otherlode-server needs no change: it
-takes an outcome as routine when any in-scope run marks it.
-
-
 ### 0.1.2: fix the release scripts first
 
 Two gaps in the release process, both found while cutting 0.1.1:
@@ -490,9 +480,14 @@ Methods, branches and generated code:
   since kotlinc gives the outer copy no line number. Contrived.
 - Routine outcomes (ADR 0046): a throw path whose message reads another
   class's Kotlin property, or formats with `String.format`, is not
-  `THROW_ONLY`; javac's try-with-resources is read only at the resource's
-  null check, which is `NULL_DEFAULT`; a `Throwable` the analyser cannot
-  read counts as one when its name ends in `Exception` or `Error`.
+  `THROW_ONLY`; a `Throwable` the analyser cannot read counts as one when
+  its name ends in `Exception` or `Error`; try-with-resources cleanup is
+  recognised only as javac 11 and later and ECJ 3.46 compile it, and
+  javac 8, 9 and 10 and other ECJ versions are unchecked.
+- ECJ compiles an empty try-with-resources body (`try (R r = x) {}`) with a
+  cleanup copy that no exception-table entry reaches. Its null check can
+  never run and lists as never hit on both sides. Dropping or folding an
+  unreachable site is its own call.
 - Mockito's named-module helpers (`$MockitoModuleProbe$`,
   `InjectionBase$<n>`) are not recognised as runtime-generated (ADR 0029).
 - `LoadedClassSweep` drops every synthetic class, so a multi-file part that
