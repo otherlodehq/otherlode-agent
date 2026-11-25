@@ -11,7 +11,11 @@ import net.bytebuddy.jar.asm.ClassWriter
 import net.bytebuddy.jar.asm.Label
 import net.bytebuddy.jar.asm.MethodVisitor
 import net.bytebuddy.jar.asm.Opcodes
+import org.eclipse.jdt.core.compiler.batch.BatchCompiler
 import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -197,9 +201,82 @@ class RoutineOutcomeTest {
     }
 
     @Test
-    fun `try-with-resources keeps its null checks as null defaults and nothing else as routine`() {
+    fun `every javac cleanup handler null check is a finally copy and the normal path keeps its null default`() {
+        val cleanup = listOf(FINALLY_COPY, FINALLY_COPY)
+        val normal = listOf(NULL_DEFAULT, NONE)
+        val own = listOf(NONE, NONE)
+        assertEquals(listOf(normal, normal, cleanup, cleanup), kinds(java, "twoResources"))
+        assertEquals(listOf(own, normal, cleanup), kinds(java, "existingVariable"))
+        assertEquals(listOf(own, normal, cleanup), kinds(java, "resourceWithCatch"))
+        assertEquals(listOf(own, normal, cleanup), kinds(java, "resourceWithFinally"))
+        assertEquals(listOf(listOf(NONE, THROW_ONLY), cleanup), kinds(java, "resourceInLoop"))
+        assertEquals(listOf(own, normal, cleanup, cleanup, cleanup, cleanup), kinds(java, "resourceInFinally"))
+        assertEquals(listOf(own, normal, cleanup), kinds(java, "interfaceResource"))
+        assertEquals(listOf(own, normal, normal, cleanup), kinds(java, "resourceWithReturns"))
+        assertEquals(listOf(own, normal, cleanup), kinds(java, "resourceInCatch"))
+    }
+
+    private fun ecjAnalysis(debugFlag: String): BranchSiteAnalyzer.Analysis {
+        val directory = Files.createTempDirectory("ecj-fixture").toFile()
+        try {
+            val source = File(directory, "EcjResourceTarget.java")
+            source.writeText(ECJ_SOURCE)
+            val output = File(directory, "out")
+            val log = StringWriter()
+            val ok =
+                BatchCompiler.compile(
+                    arrayOf("-17", debugFlag, "-nowarn", "-d", output.path, source.path),
+                    PrintWriter(log),
+                    PrintWriter(log),
+                    null,
+                )
+            assertTrue(ok, log.toString())
+            return analysis(File(output, "com/example/target/EcjResourceTarget.class").readBytes())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `every ECJ merge and cleanup site is a finally copy and the normal path keeps its null default`() {
+        val cleanup = listOf(FINALLY_COPY, FINALLY_COPY)
+        val normal = listOf(NULL_DEFAULT, NONE)
+        val own = listOf(NONE, NONE)
+        for (debugFlag in listOf("-g", "-g:none")) {
+            val ecj = ecjAnalysis(debugFlag)
+            assertEquals(listOf(own, normal, cleanup, cleanup, cleanup), kinds(ecj, "basic"), debugFlag)
+            assertEquals(
+                listOf(normal, normal, cleanup, cleanup, cleanup, cleanup, cleanup, cleanup),
+                kinds(ecj, "twoResources"),
+                debugFlag,
+            )
+            assertEquals(listOf(listOf(NONE, THROW_ONLY), cleanup, cleanup, cleanup), kinds(ecj, "loop"), debugFlag)
+            assertEquals(listOf(listOf(NONE, THROW_ONLY), normal), kinds(ecj, "handWrittenFinally"), debugFlag)
+            assertEquals(
+                listOf(listOf(NONE, THROW_ONLY), normal, cleanup, cleanup, cleanup),
+                kinds(ecj, "handWrittenFinallyInResource"),
+                debugFlag,
+            )
+            assertEquals(
+                listOf(normal, cleanup, cleanup, cleanup, listOf(NONE, THROW_ONLY), normal),
+                kinds(ecj, "handWrittenFinallyAfterResource"),
+                debugFlag,
+            )
+        }
+    }
+
+    @Test
+    fun `a hand-written catch Throwable that rethrows is not a finally copy`() {
+        assertEquals(listOf(listOf(NULL_DEFAULT, NONE)), kinds(java, "catchThrowableFlush"))
+        assertEquals(listOf(listOf(NULL_DEFAULT, NONE)), kinds(java, "catchThrowableClose"))
+        assertEquals(listOf(listOf(NULL_DEFAULT, NONE)), kinds(java, "catchThrowableCloseQuietly"))
+        assertEquals(listOf(listOf(NULL_DEFAULT, NONE)), kinds(java, "catchThrowableCloseAndNote"))
+    }
+
+    @Test
+    fun `try-with-resources keeps the normal-path null check and folds the cleanup handler`() {
         assertEquals(
-            listOf(listOf(NONE, NONE), listOf(NULL_DEFAULT, NONE), listOf(NULL_DEFAULT, NONE)),
+            listOf(listOf(NONE, NONE), listOf(NULL_DEFAULT, NONE), listOf(FINALLY_COPY, FINALLY_COPY)),
             kinds(java, "tryWithResources"),
         )
         assertEquals(listOf(listOf(NONE, NONE)), kinds(java, "tryWithResourcesNew"))
@@ -268,5 +345,71 @@ class RoutineOutcomeTest {
         }
         writer.visitEnd()
         return writer.toByteArray()
+    }
+
+    private companion object {
+        val ECJ_SOURCE =
+            """
+            package com.example.target;
+
+            import java.io.StringReader;
+
+            public class EcjResourceTarget {
+                public int basic(StringReader reader, boolean flag) throws Exception {
+                    try (StringReader resource = reader) {
+                        return flag ? resource.read() : 2;
+                    }
+                }
+
+                public int twoResources(StringReader first, StringReader second) throws Exception {
+                    try (StringReader a = first; StringReader b = second) {
+                        return a.read() + b.read();
+                    }
+                }
+
+                public void loop(StringReader reader) throws Exception {
+                    try (StringReader resource = reader) {
+                        while (true) {
+                            if (resource.read() < 0) throw new IllegalStateException();
+                        }
+                    }
+                }
+
+                public void handWrittenFinally(StringReader reader) throws Exception {
+                    try {
+                        while (true) {
+                            if (reader.read() < 0) throw new IllegalStateException();
+                        }
+                    } finally {
+                        if (reader != null) reader.close();
+                    }
+                }
+
+                public void handWrittenFinallyAfterResource(StringReader outer, StringReader reader) throws Exception {
+                    try (StringReader resource = outer) {
+                        resource.read();
+                    }
+                    try {
+                        while (true) {
+                            if (reader.read() < 0) throw new IllegalStateException();
+                        }
+                    } finally {
+                        if (reader != null) reader.close();
+                    }
+                }
+
+                public void handWrittenFinallyInResource(StringReader outer, StringReader reader) throws Exception {
+                    try (StringReader resource = outer) {
+                        try {
+                            while (true) {
+                                if (reader.read() < 0) throw new IllegalStateException();
+                            }
+                        } finally {
+                            if (reader != null) reader.close();
+                        }
+                    }
+                }
+            }
+            """.trimIndent()
     }
 }

@@ -158,6 +158,8 @@ dependencies {
     testImplementation("org.javassist:javassist:3.30.2-GA")
 
     testImplementation("org.jacoco:org.jacoco.core:$jacocoVersion")
+
+    testImplementation("org.eclipse.jdt:ecj:3.46.100")
 }
 
 kotlin {

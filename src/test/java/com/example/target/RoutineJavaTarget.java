@@ -1,6 +1,8 @@
 package com.example.target;
 
+import java.io.IOException;
 import java.io.StringReader;
+import java.io.StringWriter;
 
 public class RoutineJavaTarget {
 
@@ -148,6 +150,130 @@ public class RoutineJavaTarget {
     public int tryWithResourcesNew(boolean flag) throws Exception {
         try (StringReader resource = new StringReader("abc")) {
             return flag ? resource.read() : 2;
+        }
+    }
+
+    public int twoResources(StringReader first, StringReader second) throws Exception {
+        try (StringReader a = first; StringReader b = second) {
+            return a.read() + b.read();
+        }
+    }
+
+    public int existingVariable(StringReader reader, boolean flag) throws Exception {
+        try (reader) {
+            return flag ? reader.read() : 2;
+        }
+    }
+
+    public int resourceWithCatch(StringReader reader, boolean flag) {
+        try (StringReader resource = reader) {
+            return flag ? resource.read() : 2;
+        } catch (IOException e) {
+            return -1;
+        }
+    }
+
+    public int resourceWithFinally(StringReader reader, boolean flag) throws Exception {
+        int result = 0;
+        try (StringReader resource = reader) {
+            result = flag ? resource.read() : 2;
+        } finally {
+            result += 1;
+        }
+        return result;
+    }
+
+    public void resourceInLoop(StringReader reader) throws Exception {
+        try (StringReader resource = reader) {
+            while (true) {
+                if (resource.read() < 0) throw new IllegalStateException();
+            }
+        }
+    }
+
+    public int resourceInFinally(StringReader reader, boolean flag) throws Exception {
+        int result = 0;
+        try {
+            result = load().length();
+        } finally {
+            try (StringReader resource = reader) {
+                result += flag ? resource.read() : 2;
+            }
+        }
+        return result;
+    }
+
+    public int interfaceResource(AutoCloseable closeable, boolean flag) throws Exception {
+        try (AutoCloseable resource = closeable) {
+            return flag ? 1 : 2;
+        }
+    }
+
+    public int resourceWithReturns(StringReader reader, boolean flag) throws Exception {
+        try (StringReader resource = reader) {
+            if (flag) return resource.read();
+            return 2;
+        }
+    }
+
+    public int resourceInCatch(StringReader reader, boolean flag) throws Exception {
+        try {
+            return load().length();
+        } catch (IllegalStateException e) {
+            try (StringReader resource = reader) {
+                return flag ? resource.read() : 2;
+            }
+        }
+    }
+
+    public void catchThrowableFlush(StringWriter writer) throws Exception {
+        try {
+            writer.write(1);
+        } catch (Throwable t) {
+            if (writer != null) writer.flush();
+            throw t;
+        }
+    }
+
+    private static void note(Throwable first, Throwable second) {
+    }
+
+    public int catchThrowableCloseAndNote(StringReader reader) throws Exception {
+        try {
+            return reader.read();
+        } catch (Throwable t) {
+            if (reader != null) {
+                try {
+                    reader.close();
+                } catch (Throwable x) {
+                    note(t, x);
+                }
+            }
+            throw t;
+        }
+    }
+
+    public int catchThrowableCloseQuietly(StringReader reader) throws Exception {
+        try {
+            return reader.read();
+        } catch (Throwable t) {
+            if (reader != null) {
+                try {
+                    reader.close();
+                } catch (Throwable x) {
+                    x.printStackTrace();
+                }
+            }
+            throw t;
+        }
+    }
+
+    public int catchThrowableClose(StringReader reader) throws Exception {
+        try {
+            return reader.read();
+        } catch (Throwable t) {
+            if (reader != null) reader.close();
+            throw t;
         }
     }
 
