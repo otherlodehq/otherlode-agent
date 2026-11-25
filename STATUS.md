@@ -7,7 +7,7 @@ change follows.
 
 ## After the first release
 
-Agent and testkit `0.1.0` and collector `v0.1.0` are released.
+Agent and testkit `0.1.1` and collector `v0.1.1` are released.
 `otherlode-server` stays closed source and hosted (server ADR 0001).
 
 1. **Run the quickstart's steps that need the front door:** creating an
@@ -30,36 +30,37 @@ STATUS's parked "Redaction in the agent", with its trigger).
 
 ## TODO
 
-### 0.1.1: landed, waiting on the release
+### 0.1.2: fix the release scripts first
 
-Both pieces of 0.1.1 are on master, and the server that judges them is
-deployed: dependency paths from the SBOM with each component's scope
-(ADR 0094, server ADR 0104), and the references of classes with nothing
-to probe (ADR 0030, amended 2026-11-20). A PetClinic rerun read
-`spring-data-jpa` as Used. The server and the collector pin the newest
-bindings, and both changelogs date 0.1.1 to 2026-11-23.
+Two gaps in the release process, both found while cutting 0.1.1:
 
-The release no longer waits on GitHub. GitLab uploads to Central and
-creates the GitLab release (ADR 0095); the collector's GitLab pipeline
-builds its image (collector ADR 0011). Before the first agent release
-there, in the GitLab project: protect the `v*` and `rehearsal-*` tags,
-add the variables `.gitlab-ci.yml` names (protected, masked, scoped to
-the `release` environment), and push a `rehearsal-2` tag (number 1 went
-to the GitHub rehearsal; `rehearsal-<n>` and `rehearsal-<n>-full` share
-a version, so use a number neither form has used). `rehearsal-<n>-full`
-also runs the tests, at a
-large share of the month's free compute minutes. Then: the
-collector's `scripts/release.sh 0.1.1`, then the agent's; publish the
-Central deployment the upload job names, and run the agent pipeline's
-`central-check` job. If the release is cut on a later day, move both
-changelog dates first.
+- **`release.sh` checks the wrong collector tag.** `latest_collector_tag`
+  asks GitHub for the collector's latest release and reads tags only
+  when there is none. While Actions is not running, that release stays
+  at `v0.1.0`, so the dry run checks `v0.1.0`'s schema pin and refuses.
+  0.1.1 went out with `--allow-stale-bindings` after a check by hand.
+  The fix reads the newest `v*` tag. It is a code change, so it needs an
+  independent review.
+- **Docs examples keep the old version.** Neither release script changes
+  the version in the `docs/site` examples (`attach.md` and `testkit.md`
+  here, `monitoring.md` in the collector), or in otherlode.dev's
+  `src/lib/site.ts` and quickstart. 0.1.1 fixed them by hand after the
+  release. A `release.sh` check or a runbook step should catch an example
+  that names an older version. The troubleshooting example of a 0.1.0
+  and 0.2.0 mismatch is meant to stay.
 
-Once GitHub runs Actions again: run the agent's `release.yml` by hand on
-`v0.1.1`, which copies the files from Central into a GitHub release, and
-the collector's `release.yml` by hand on its `v0.1.1`, which builds the
-GHCR image.
+An agent release on GitLab costs 250 or more of the group's 400 free
+compute minutes a month. Check what is left before tagging.
 
-Known, and left as it is: the testkit waits on a baseline-only instance.
+### When GitHub runs Actions again
+
+Run the agent's `release.yml` by hand on `v0.1.1`, which copies the
+files from Central into a GitHub release, and the collector's
+`release.yml` by hand on its `v0.1.1`, which builds the GHCR image.
+
+### Known, and left as it is
+
+The testkit waits on a baseline-only instance.
 An instance the testkit has heard from only through a static baseline
 never lists its dependencies or sends a flush, so
 `awaitDependenciesListed` and `awaitSettled` time out on it and the
