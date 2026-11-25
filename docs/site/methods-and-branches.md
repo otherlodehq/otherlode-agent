@@ -184,7 +184,7 @@ Each kind has limits:
 - `NULL_DEFAULT` needs a null check whose null side calls nothing and counts nothing. `cache[key] ?: loadFromDb(key)` is ordinary. The non-null side is never routine.
 - `THROW_ONLY` allows calls only to build the exception or its message: the exception's constructor, `StringBuilder`, `String.valueOf`, `toString` and string concatenation. A log call on the path makes it ordinary, and so does a handler in the same method that catches the throw and lets the method carry on.
 - `FINALLY_COPY` needs a normal-path twin of the same condition outside the `finally` handler. A `try` that can leave only by an exception has no twin, so its copy is ordinary. A site in an ordinary `catch` block is never routine.
-- Try-with-resources cleanup is `FINALLY_COPY` with no twin. It covers the handler that closes the resource when the body throws, as javac 11 and later and ECJ 3.46 compile it. A `catch (Throwable t)` you write yourself that closes the resource and rethrows stays ordinary.
+- Try-with-resources cleanup is `FINALLY_COPY` with no twin. It covers the handler that closes the resource when the body throws, as javac 11 and later and ECJ 3.46 compile it. A `catch (Throwable t)` you write yourself that closes the resource and rethrows stays ordinary, unless it also catches a failed close and passes it to `t.addSuppressed`. That code is what javac writes, so it counts as cleanup.
 - Kotlin's `!!` compiles to a call to `Intrinsics.checkNotNull`, so it has no site.
 
 An outcome in a method that is an [unread shape](#unread-shapes) carries that shape and can carry a routine kind too. `neverHitUnreadShapes()` lists it, and `neverHitRoutineOutcomes()` does not. An outcome that is an unread shape on its own carries no routine kind.

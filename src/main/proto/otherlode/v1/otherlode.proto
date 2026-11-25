@@ -362,8 +362,9 @@ enum RoutineKind {
   // throwing else of an exhaustive when are routine this way.
   THROW_ONLY = 2;
   // An outcome of a site inside the exception-path copy of a finally body: a catch-any handler
-  // that stores what it caught and ends by throwing it again. The normal path's copy of the same
-  // body is not routine, and neither is a site in a typed catch block.
+  // that stores what it caught and ends by throwing it again, or the cleanup handler a compiler
+  // writes for try-with-resources. The normal path's copy of the same body is not routine, and
+  // neither is any other site in a typed catch block.
   FINALLY_COPY = 3;
 }
 

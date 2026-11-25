@@ -306,7 +306,8 @@ enum class RoutineKind {
 
     /**
      * An outcome of a site inside the exception-path copy of a `finally` body: a catch-any handler
-     * that stores what it caught and ends by throwing it again.
+     * that stores what it caught and ends by throwing it again. Also a site inside the cleanup
+     * handler a compiler writes for try-with-resources.
      */
     FINALLY_COPY,
 }

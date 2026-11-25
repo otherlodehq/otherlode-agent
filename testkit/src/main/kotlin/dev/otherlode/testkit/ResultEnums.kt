@@ -81,7 +81,10 @@ public enum class RoutineKind {
     /** A path that does nothing but build an exception and throw it. */
     THROW_ONLY,
 
-    /** An outcome of a site inside the exception-path copy of a `finally` body. */
+    /**
+     * An outcome of a site inside the exception-path copy of a `finally` body, or inside the cleanup
+     * a compiler writes for try-with-resources.
+     */
     FINALLY_COPY,
 }
 
