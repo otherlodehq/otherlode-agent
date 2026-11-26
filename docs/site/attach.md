@@ -16,6 +16,18 @@ A release publishes one agent jar, `otherlode-agent-<version>.jar`, in three pla
 
 The jars are byte for byte the same. The jar is self-contained. It bundles and relocates its own libraries, so they cannot collide with copies on your application's classpath. Keep it out of your application's own classpath and pass it only to `-javaagent`.
 
+### Check a download
+
+Each release signs the jar with the Otherlode release key. Its fingerprint is `6ADE E1CA E6B2 E45E 563B  B72A 7ECB 167D B0FA 59B3`. Put the jar, its `.asc` file and `SHA256SUMS` from the GitLab release in one folder. Check the checksums, import the key from keys.openpgp.org, then check the signature:
+
+```bash
+shasum -a 256 -c SHA256SUMS
+curl -fsS https://keys.openpgp.org/vks/v1/by-fingerprint/6ADEE1CAE6B2E45E563BB72A7ECB167DB0FA59B3 | gpg --import
+gpg --verify otherlode-agent-0.1.1.jar.asc otherlode-agent-0.1.1.jar
+```
+
+On Linux, `sha256sum -c SHA256SUMS` does the same as the first command. Each file in `SHA256SUMS` reads `OK`. A good signature prints `Good signature from "Otherlode Releases <releases@otherlode.dev>"` and the fingerprint above. gpg also warns that the key is not certified with a trusted signature. That means only that you have not marked the key as trusted in your own keyring.
+
 To build the jar from a checkout instead, run `./gradlew build`. The agent jar is `build/libs/otherlode-agent-<version>.jar`. Ignore the `-plain` jar beside it, which has no manifest entry for the agent.
 
 ## Add the flag
