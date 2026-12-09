@@ -429,3 +429,13 @@ _Avoid_: deflected class (names one cause of several), missed class, unknown cla
 **Sweep**:
 One pass over every class the JVM holds, keeping the ones in scope that the registry has never heard of. Runs on a flush, not on a transform.
 _Avoid_: scan (the static baseline's own act), audit
+
+### Go
+
+**Go class**:
+What the Go agent reports as a class, since Go has none. A method's Go class is its receiver type, named by import path and type (`example.com/shop/orders.Service`). A function with no receiver belongs to the Go class of its source file (`example.com/shop/orders/place.go`). A closure belongs to the Go class of the function it sits in.
+_Avoid_: package (a package holds several Go classes), type (a file is a Go class too)
+
+**Build tool**:
+The Go agent's part that runs during `go build` and weaves probes into the application's own packages. The binary it helps build reports at run time; the build tool sends nothing.
+_Avoid_: compiler plugin (Go has none), Go agent (names the whole: the build tool and the runtime it links in)
