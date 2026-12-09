@@ -12,7 +12,9 @@ description of the design, so it cannot go stale about the code.
 - `docs/adr/`: why each decision was made, with the options rejected. Read
   the ADR before changing what it decided. Amendments sit at the end of a
   record, so its opening can describe a design later replaced.
-- `STATUS.md`: what is in flight, parked or known to be wrong.
+- `AGENT-STATUS.md` in `otherlode-server`, which is private: what is in
+  flight, parked or known to be wrong. This repo is public, so open work
+  and plans go there, never here.
 - `CONTEXT.md`: the glossary. Use its terms with its meanings.
 - `docs/site/`: the customer docs, synced to otherlode.dev per release. A
   page's file name is its URL, so never rename one. The pages:
@@ -59,7 +61,7 @@ A change that breaks one of these needs an ADR first.
   master.** A reviewer that did not write the change reads the diff and
   the code it touches, without the author's reasoning, and looks for
   bugs. Fix or answer each blocking finding before the change lands. A
-  change to docs, `STATUS.md`, an ADR or a copy guide alone needs none,
+  change to docs, the status file, an ADR or a copy guide alone needs none,
   and nor does a code edit with no behaviour in it, such as a typo or a
   rename inside one file.
 - **A skill's process for building code applies too.** When a loaded
@@ -112,4 +114,4 @@ A change that breaks one of these needs an ADR first.
   "robust," "leverage"), no sentence that restates the code.
 - Never describe code relative to time ("now," "currently," "previously
   did X," "new in this change"). Say what the code does; git holds when.
-  `STATUS.md` is the exception, since a tracker is about state.
+  The status file is the exception, since a tracker is about state.
