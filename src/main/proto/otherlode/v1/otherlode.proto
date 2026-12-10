@@ -156,9 +156,9 @@ message ResourceAttributes {
   // tests. Every payload of the run carries the same value. When no source names an environment,
   // the agent sets it to "test" for a test run.
   bool test_run = 7;
-  // The agent's own version, as its jar manifest's Implementation-Version gives it. Empty when
-  // unknown, such as when the agent runs from classes in a test JVM. Every payload of a process
-  // carries the same value.
+  // The agent's own version, as its jar manifest's Implementation-Version gives it. A Go agent sends
+  // the version of its module from the binary's build info. Empty when unknown, such as when the
+  // agent runs from classes in a test JVM. Every payload of a process carries the same value.
   string agent_version = 8;
   // Set by a collector, never by the agent, when it removed at least one field its own bindings did
   // not know before forwarding the payload.
@@ -171,6 +171,20 @@ message ResourceAttributes {
   // that first hears of a run through a payload that carries true has lost the manifest the run
   // delivered earlier, and the agent cannot send it again.
   bool manifest_confirmed = 11;
+  // The runtime the agent instruments. PLATFORM_UNSPECIFIED, the zero value, means JVM, which is
+  // what a sender that does not set the field instruments. Every payload of a process carries the
+  // same value.
+  Platform platform = 12;
+}
+
+// The runtime an agent instruments. It decides which facts a run can carry.
+enum Platform {
+  // The sender did not set the field. It means JVM.
+  PLATFORM_UNSPECIFIED = 0;
+  // A Java virtual machine, whatever language its classes were compiled from.
+  JVM = 1;
+  // A Go binary built with otherlode-go.
+  GO = 2;
 }
 
 // hits_total is a cumulative count from process start, not the count since the last flush.
@@ -536,6 +550,8 @@ message ClassLocation {
   // kotlin.Metadata. KOTLIN_KIND_NONE, the zero value, for a class with no kotlin.Metadata. See
   // KotlinKind.
   KotlinKind kotlin_kind = 7;
+  // What a Go class is. GO_KIND_NONE, the zero value, for every class of a JVM run. See GoKind.
+  GoKind go_kind = 8;
 }
 
 // What kind of body class a class is, read from its own class file. A body class exists only to
@@ -588,6 +604,19 @@ enum KotlinKind {
   // One file's part of a multi-file facade. It holds that file's code, and its source_file names
   // the file. kotlinc marks it synthetic, but the agent probes it as it probes any other class.
   MULTIFILE_CLASS_PART = 5;
+}
+
+// What a Go class is. A Go run sets one of the two non-zero values on every class.
+enum GoKind {
+  // Not a Go class. The zero value.
+  GO_KIND_NONE = 0;
+  // A named type that has methods, such as example.com/shop/orders.Service. Its methods, and the
+  // closures inside them, are its probes.
+  GO_TYPE = 1;
+  // One source file's functions that have no receiver, the closures in its package-level
+  // variables, and the closures inside both, such as example.com/shop/orders/place.go. source_file
+  // is the file's base name.
+  GO_FILE = 2;
 }
 
 // A class the JVM has loaded that reached no manifest, neither as a probed class nor as a skipped
