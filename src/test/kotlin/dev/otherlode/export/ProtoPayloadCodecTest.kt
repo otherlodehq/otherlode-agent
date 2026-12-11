@@ -1439,6 +1439,51 @@ class ProtoPayloadCodecTest {
     }
 
     @Test
+    fun `a Go loop body role on the wire is rejected`() {
+        val wire =
+            ProtoProbeManifest
+                .newBuilder()
+                .setResource(ProtoResourceAttributes.newBuilder().setServiceName("checkout").setRunId("run-1"))
+                .addProbes(
+                    ProtoProbeLocation
+                        .newBuilder()
+                        .setKind(ProtoProbeKind.METHOD)
+                        .addBranchSites(
+                            ProtoBranchSite
+                                .newBuilder()
+                                .addOutcomes(ProtoBranchOutcome.newBuilder().setRole(ProtoBranchRole.LOOP_BODY)),
+                        ),
+                ).build()
+
+        assertFailsWith<IllegalArgumentException> { ProtoPayloadCodec.decodeProbeManifest(wire.toByteArray()) }
+    }
+
+    @Test
+    fun `a Go error return routine kind on the wire is rejected`() {
+        val wire =
+            ProtoProbeManifest
+                .newBuilder()
+                .setResource(ProtoResourceAttributes.newBuilder().setServiceName("checkout").setRunId("run-1"))
+                .addProbes(
+                    ProtoProbeLocation
+                        .newBuilder()
+                        .setKind(ProtoProbeKind.METHOD)
+                        .addBranchSites(
+                            ProtoBranchSite
+                                .newBuilder()
+                                .addOutcomes(
+                                    ProtoBranchOutcome
+                                        .newBuilder()
+                                        .setRole(ProtoBranchRole.TAKEN)
+                                        .setRoutine(ProtoRoutineKind.ERROR_RETURN),
+                                ),
+                        ),
+                ).build()
+
+        assertFailsWith<IllegalArgumentException> { ProtoPayloadCodec.decodeProbeManifest(wire.toByteArray()) }
+    }
+
+    @Test
     fun `encodes and decodes a static baseline with declared classes and methods`() {
         val baseline =
             StaticBaseline(

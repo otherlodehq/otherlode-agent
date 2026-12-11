@@ -658,7 +658,7 @@ object ProtoPayloadCodec {
             ProtoRoutineKind.NULL_DEFAULT -> RoutineKind.NULL_DEFAULT
             ProtoRoutineKind.THROW_ONLY -> RoutineKind.THROW_ONLY
             ProtoRoutineKind.FINALLY_COPY -> RoutineKind.FINALLY_COPY
-            ProtoRoutineKind.UNRECOGNIZED -> throw IllegalArgumentException("unrecognized routine kind on the wire: $routine")
+            ProtoRoutineKind.ERROR_RETURN, ProtoRoutineKind.UNRECOGNIZED -> throw IllegalArgumentException("unrecognized routine kind on the wire: $routine")
         }
 
     private fun toProto(range: LineRange): ProtoLineRange =
@@ -697,7 +697,7 @@ object ProtoPayloadCodec {
                 BranchRole.DEFAULT
             }
 
-            ProtoBranchRole.BRANCH_ROLE_UNSPECIFIED, ProtoBranchRole.UNRECOGNIZED -> {
+            ProtoBranchRole.BRANCH_ROLE_UNSPECIFIED, ProtoBranchRole.LOOP_BODY, ProtoBranchRole.UNRECOGNIZED -> {
                 throw IllegalArgumentException("unrecognized branch role on the wire: $role")
             }
         }

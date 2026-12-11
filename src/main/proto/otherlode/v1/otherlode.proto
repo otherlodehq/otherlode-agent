@@ -356,10 +356,13 @@ enum BranchRole {
   TAKEN = 1;
   // A conditional's fall-through: the jump's own test was false.
   FALL_THROUGH = 2;
-  // One case entry of a switch. Two cases that share a body are still two outcomes.
+  // One case entry of a switch. Two cases that share a body are still two outcomes. A Go agent
+  // sends one CASE per case clause of a switch or select, whatever the clause lists.
   CASE = 3;
   // A switch's default, which a value with no case entry of its own also reaches.
   DEFAULT = 4;
+  // A Go loop's outcome when its body ran, counted at the top of each iteration.
+  LOOP_BODY = 5;
 }
 
 // Why a kept branch outcome is real but not worth a person's time when it never runs.
@@ -373,13 +376,17 @@ enum RoutineKind {
   NULL_DEFAULT = 1;
   // The path only builds an exception and throws it. It may create the exception, build its
   // message and call the exception's constructor, and nothing else. A lateinit check and the
-  // throwing else of an exhaustive when are routine this way.
+  // throwing else of an exhaustive when are routine this way. In Go, a block that only panics with
+  // the error, or with a call that takes the error, is routine this way too.
   THROW_ONLY = 2;
   // An outcome of a site inside the exception-path copy of a finally body: a catch-any handler
   // that stores what it caught and ends by throwing it again, or the cleanup handler a compiler
   // writes for try-with-resources. The normal path's copy of the same body is not routine, and
   // neither is any other site in a typed catch block.
   FINALLY_COPY = 3;
+  // The side of a Go error check that only passes the error up, such as `return nil, err` or
+  // `return fmt.Errorf("load: %w", err)`.
+  ERROR_RETURN = 4;
 }
 
 // One outcome of a BranchSite.
@@ -388,22 +395,25 @@ message BranchOutcome {
   int32 branch_index = 1;
   BranchRole role = 2;
   // Set only for CASE: the case key value as the switch instruction names it. Unset for a CASE
-  // when the agent could not read the switch's case keys, and for a CASE with a case_label.
+  // when the agent could not read the switch's case keys, and for a CASE with a case_label. A Go
+  // case clause has a case_label and no case_key.
   optional int32 case_key = 3;
   // The lines that run only through this outcome: every instruction the method places on each line
   // is dominated by this outcome's edge in the method's control-flow graph, exception edges
   // included. Code inside a nested site counts too. A line inside an in-scope inlined copy is
   // named at its origin line in the origin's own source file. A line copied from out-of-scope code
   // is not listed. Empty when the outcome guards nothing, as the skip side of an if with no else
-  // does.
+  // does. A Go agent can list fewer lines than run only through the outcome, never more.
   repeated LineRange guarded_lines = 4;
   // The lines where some instructions run only through this outcome and others are reached another
   // way, such as a line that holds a whole `?: return` expression. Named the same way as
   // guarded_lines.
   repeated LineRange partly_guarded_lines = 5;
-  // Set only for a CASE of a switch the agent read back from a string or enum lowering: the label
-  // the source names, as one part. An enum constant, a class pattern's type, an integer or `null`
-  // is one CODE part, and a string is one STRING_LITERAL part. Such a CASE has no case_key.
+  // Set only for a CASE of a switch the agent read back from a string or enum lowering, and for a
+  // CASE a Go agent sends. A read-back label is what the source names, as one part: an enum
+  // constant, a class pattern's type, an integer or `null` is one CODE part, and a string is one
+  // STRING_LITERAL part. A Go label is the clause's values, types or communication statement, with
+  // each string literal as its own part. Such a CASE has no case_key.
   repeated ConditionPart case_label = 6;
   // Why this outcome is routine, or why it is an unread shape. Unset when it is neither and the
   // outcome is judged like any other. An outcome inside an unread-shape method carries the
@@ -423,10 +433,12 @@ message LineRange {
   int32 last_line = 3;
 }
 
-// One kept conditional jump or switch in a method, with its outcomes listed inside it.
+// One kept conditional jump or switch in a method, or a Go select or loop, with its outcomes listed
+// inside it.
 message BranchSite {
   // The site's ordinal within its class, in bytecode order across every method, dropped sites
-  // counted. It names the site within one build only, never across builds.
+  // counted. A Go agent counts in the order it lists the class's methods, then in source order. It
+  // names the site within one build only, never across builds.
   int32 site_index = 1;
   // An opaque lowercase hex token naming this site across builds and instances, compared only for
   // equality. Made the way a branch_key is, without the outcome, and unset in exactly the cases the
@@ -437,20 +449,24 @@ message BranchSite {
   // copy.
   int32 line = 3;
   // A conditional lists TAKEN then FALL_THROUGH. A switch lists one CASE per case entry, in the
-  // order the switch instruction names them, then DEFAULT last. A switch read back from a string or
-  // enum lowering lists no DEFAULT when its default only throws an exception the compiler added,
-  // and a string case check whose not-equal side only a hash collision reaches lists that one
-  // outcome alone. An outcome left out keeps its branch_index unused.
+  // order the switch instruction names them, then DEFAULT last. A Go switch or select lists its
+  // clauses in source order, then DEFAULT last wherever the default sits, and a Go loop lists one
+  // LOOP_BODY. A switch read back from a string or enum lowering lists no DEFAULT when its default
+  // only throws an exception the compiler added, and a string case check whose not-equal side only
+  // a hash collision reaches lists that one outcome alone. An outcome left out keeps its
+  // branch_index unused.
   repeated BranchOutcome outcomes = 4;
   // The branch_index of the innermost kept outcome that dominates this site's jump or switch, or
   // unset when nothing in the method stands between its entry and the site. Coroutine machinery,
   // out-of-scope inlined copies and the jumps of a string or enum switch's lowering have no
-  // outcomes of their own here, so a guard looks through them to the next kept outcome.
+  // outcomes of their own here, so a guard looks through them to the next kept outcome. A Go agent
+  // can name an outer outcome where an inner one also dominates the site.
   optional int32 guard = 5;
   // The expression the site tests, in the class's source language, as the fall-through side reads
   // it: the jump's own test negated. A switch's condition is its subject. Adjacent parts render
-  // one after the other with nothing between them. Empty when the agent could not write the
-  // expression in source terms.
+  // one after the other with nothing between them. For a LOOP_BODY site it is the loop's header,
+  // such as `i < n` or `range items`. Empty when the agent could not write the expression in
+  // source terms.
   repeated ConditionPart condition = 6;
   // True for a switch on the value String.hashCode() returns, which the agent left as a plain
   // switch. Each case_key of such a switch is the hash code of a string, often a literal the source
