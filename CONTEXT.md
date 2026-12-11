@@ -21,15 +21,15 @@ A small integer the registry assigns to a class the first time it registers. Uni
 A hash of a class's method and branch signatures in slot order. Two loads of a class with the same name and hash share a count array; a different hash gets a fresh one.
 
 **Branch site**:
-One conditional jump or switch in a method's bytecode. A conditional has two outcomes; a switch has one per case entry plus the default, so two cases that share a body are still two outcomes. Only a site the adopter wrote gets probes; an inlined copy from out-of-scope code and coroutine machinery keep their place in the numbering and get none.
+One conditional jump or switch in a method's bytecode. A conditional has two outcomes; a switch has one per case entry plus the default, so two cases that share a body are still two outcomes. Only a site the adopter wrote gets probes; an inlined copy from out-of-scope code and coroutine machinery keep their place in the numbering and get none. In Go source, a site is an `if`, a `switch` or type switch, a `select`, or a loop with a condition or a range clause, and a clause that lists several values is one outcome.
 _Avoid_: decision
 
 **Branch outcome**:
-One way out of a branch site. A conditional's two are the taken jump and the fall-through; a switch's are its case entries and its default. Each kept outcome gets one probe.
+One way out of a branch site. A conditional's two are the taken jump and the fall-through; a switch's are its case entries and its default. A Go loop's one outcome is its body running. Each kept outcome gets one probe.
 _Avoid_: edge, branch (alone), arm
 
 **Routine outcome**:
-A kept branch outcome that is real but not worth a person's time when it never runs: the null side of a null check when it calls nothing (it only yields null, a constant or an early return), a path that only builds and throws an exception, or the exception-path copy of a `finally` body, which includes the cleanup a compiler writes for try-with-resources. It is probed and reported with its kind, but it is never a finding.
+A kept branch outcome that is real but not worth a person's time when it never runs: the null side of a null check when it calls nothing (it only yields null, a constant or an early return), a path that only builds and throws an exception, or the exception-path copy of a `finally` body, which includes the cleanup a compiler writes for try-with-resources. In Go, the side of an error check that only passes the error up is routine too. It is probed and reported with its kind, but it is never a finding.
 _Avoid_: noise, false positive, uninteresting branch, defensive branch
 
 **Condition**:
