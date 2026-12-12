@@ -1459,6 +1459,22 @@ class ProtoPayloadCodecTest {
     }
 
     @Test
+    fun `a Go generated file mark on the wire is rejected`() {
+        val wire =
+            ProtoProbeManifest
+                .newBuilder()
+                .setResource(ProtoResourceAttributes.newBuilder().setServiceName("checkout").setRunId("run-1"))
+                .addProbes(
+                    ProtoProbeLocation
+                        .newBuilder()
+                        .setKind(ProtoProbeKind.METHOD)
+                        .setGeneratedBy(ProtoGeneratedBy.GO_GENERATED_FILE),
+                ).build()
+
+        assertFailsWith<IllegalArgumentException> { ProtoPayloadCodec.decodeProbeManifest(wire.toByteArray()) }
+    }
+
+    @Test
     fun `a Go error return routine kind on the wire is rejected`() {
         val wire =
             ProtoProbeManifest
@@ -3432,6 +3448,7 @@ class ProtoPayloadCodecTest {
         assertEquals(14, marks.size)
         assertEquals(12, ProtoGeneratedBy.TRAIT_FORWARDER_VALUE)
         assertEquals(13, ProtoGeneratedBy.CLASS_DELEGATION_VALUE)
+        assertEquals(14, ProtoGeneratedBy.GO_GENERATED_FILE_VALUE)
     }
 
     @Test

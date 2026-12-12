@@ -34,7 +34,7 @@ enum InitializationFailure {
   VERIFIER_REJECTED = 2;
 }
 
-// What compiled a method into existence rather than the adopter writing its body: an enum's
+// What compiled or generated a method rather than the adopter writing its body: an enum's
 // values/valueOf/getEntries, a data class's componentN/copy and whichever of
 // equals/hashCode/toString the adopter did not override, a $DefaultImpls method that only forwards
 // to the interface's own default method, a Java record's equals/hashCode/toString, an overload
@@ -95,6 +95,9 @@ enum GeneratedBy {
   // method holds the code and is not marked. A forwarder that casts or boxes for a generic type
   // argument is not marked.
   CLASS_DELEGATION = 13;
+  // A Go function, method or closure declared in a file that carries Go's generated-code header,
+  // a `// Code generated ... DO NOT EDIT.` line before the package clause.
+  GO_GENERATED_FILE = 14;
 }
 
 // The family of compiler output a probe's code belongs to when the agent could not read its body.
@@ -296,9 +299,9 @@ message ProbeLocation {
   // Set for a METHOD probe, for a BRANCH probe as the mark of the method it sits in, and for an
   // OPTIONAL_ARGUMENT probe as its target's own mark. Unset (GENERATED_BY_UNSPECIFIED is never
   // sent) for an ordinary method the adopter wrote; see GeneratedBy. Origin is one of three states:
-  // unset means the adopter's code, generated_by means recognised compiler output, and unread_shape
-  // means the outline of compiler output whose body matches no shape this agent has read for that
-  // compiler, which is a statement about the agent, not about who wrote the code.
+  // unset means the adopter's code, generated_by means recognised compiler or generator output, and
+  // unread_shape means the outline of compiler output whose body matches no shape this agent has
+  // read for that compiler, which is a statement about the agent, not about who wrote the code.
   oneof origin {
     GeneratedBy generated_by = 16;
     UnreadShape unread_shape = 26;

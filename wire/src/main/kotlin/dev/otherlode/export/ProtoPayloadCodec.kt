@@ -920,7 +920,8 @@ object ProtoPayloadCodec {
             ProtoGeneratedBy.KOTLINX_SERIALIZATION -> GeneratedBy.KOTLINX_SERIALIZATION
             ProtoGeneratedBy.TRAIT_FORWARDER -> GeneratedBy.TRAIT_FORWARDER
             ProtoGeneratedBy.CLASS_DELEGATION -> GeneratedBy.CLASS_DELEGATION
-            ProtoGeneratedBy.UNRECOGNIZED -> throw IllegalArgumentException("unrecognized generated-by reason on the wire: $generatedBy")
+            ProtoGeneratedBy.GO_GENERATED_FILE, ProtoGeneratedBy.UNRECOGNIZED ->
+                throw IllegalArgumentException("unrecognized generated-by reason on the wire: $generatedBy")
         }
 
     private fun toProto(baseline: StaticBaseline): ProtoStaticBaseline =
