@@ -23,3 +23,7 @@ The grilling also agreed a `go_package_name` field on `ClassLocation`, the name 
 ## Consequences
 
 - A server whose bindings predate this schema reads `ERROR_RETURN` as a kind it does not know, which server ADR 0106 makes unjudged, and `LOOP_BODY` as a role it does not know, which reads as an outcome that never ran.
+
+## Amended on 2026-12-12: the packages as a list
+
+ADR 0099 adds the Go package names as a list on `ClassLocation`, one entry for each package a class's signatures name and one for its own.
