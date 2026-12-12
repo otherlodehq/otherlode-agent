@@ -30,6 +30,8 @@ import dev.otherlode.proto.EndpointLocation as ProtoEndpointLocation
 import dev.otherlode.proto.EndpointTemplateKind as ProtoEndpointTemplateKind
 import dev.otherlode.proto.ExternalClass as ProtoExternalClass
 import dev.otherlode.proto.GeneratedBy as ProtoGeneratedBy
+import dev.otherlode.proto.GoKind as ProtoGoKind
+import dev.otherlode.proto.GoPackage as ProtoGoPackage
 import dev.otherlode.proto.InitializationFailure as ProtoInitializationFailure
 import dev.otherlode.proto.KotlinKind as ProtoKotlinKind
 import dev.otherlode.proto.OutsideCaller as ProtoOutsideCaller
@@ -2723,6 +2725,29 @@ class ProtoPayloadCodecTest {
 
         assertEquals(BodyKind.NONE, location.bodyKind)
         assertEquals(null, location.sourceName)
+    }
+
+    @Test
+    fun `a Go class location's packages are ignored`() {
+        val plain = ProtoClassLocation.newBuilder().setClassId(0).setSuperClassName("java.lang.Object")
+        val go =
+            plain
+                .clone()
+                .setGoKind(ProtoGoKind.GO_TYPE)
+                .addGoPackages(ProtoGoPackage.newBuilder().setImportPath("example.com/shop/orders").setName("orders"))
+                .addGoPackages(ProtoGoPackage.newBuilder().setImportPath("gopkg.in/yaml.v3").setName("yaml"))
+
+        fun decode(location: ProtoClassLocation.Builder) =
+            ProtoPayloadCodec.decodeProbeManifest(
+                ProtoProbeManifest
+                    .newBuilder()
+                    .setResource(ProtoResourceAttributes.newBuilder().setServiceName("checkout").setRunId("run-1"))
+                    .addClassLocations(location)
+                    .build()
+                    .toByteArray(),
+            )
+
+        assertEquals(decode(plain), decode(go))
     }
 
     @Test

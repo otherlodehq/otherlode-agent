@@ -571,6 +571,9 @@ message ClassLocation {
   KotlinKind kotlin_kind = 7;
   // What a Go class is. GO_KIND_NONE, the zero value, for every class of a JVM run. See GoKind.
   GoKind go_kind = 8;
+  // The Go packages a Go class names: its own package and each package its probes' descriptors
+  // name, each once. Empty for a JVM class. See GoPackage.
+  repeated GoPackage go_packages = 9;
 }
 
 // What kind of body class a class is, read from its own class file. A body class exists only to
@@ -636,6 +639,14 @@ enum GoKind {
   // variables, and the closures inside both, such as example.com/shop/orders/place.go. source_file
   // is the file's base name.
   GO_FILE = 2;
+}
+
+// A Go package a Go class names, as its import path and the name in its package clause.
+message GoPackage {
+  // The package's import path, as a probe's descriptor writes it.
+  string import_path = 1;
+  // The name in the package clause.
+  string name = 2;
 }
 
 // A class the JVM has loaded that reached no manifest, neither as a probed class nor as a skipped
