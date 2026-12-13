@@ -319,12 +319,12 @@ _Avoid_: entry point (a root may be deep inside the code), node
 ### Dependencies
 
 **Dependency**:
-One jar on the classpath that is not the adopter's own code, identified by the `groupId:artifactId` its `pom.properties` names, with the version carried beside the identity rather than in it. A jar that bundles several libraries is one dependency labelled with all of them, since it cannot be half-removed. The same identity loaded by two classloaders is one dependency. A jar that holds any class the include rules cover is the adopter's own and is not a dependency. An SBOM never changes a dependency's identity: its coordinates travel beside it.
+One jar on the classpath that is not the adopter's own code, identified by the `groupId:artifactId` its `pom.properties` names, with the version carried beside the identity rather than in it. A jar that bundles several libraries is one dependency labelled with all of them, since it cannot be half-removed. The same identity loaded by two classloaders is one dependency. A jar that holds any class the include rules cover is the adopter's own and is not a dependency. An SBOM never changes a dependency's identity: its coordinates travel beside it. In Go, a dependency is a module in the binary's build info, identified by its module path.
 _Avoid_: library, artifact, jar (as synonyms), call edge (a dependency is never an edge)
 
 **Reference**:
-Any mention of a class in the adopter's bytecode that the running JVM can need: a call, a field access, a construction, a cast or type test, a catch type, a class literal, a type in a descriptor or generic signature, a supertype, or a runtime-visible annotation. Wider than a call edge, so a dependency used only through its annotations or a base class still counts as referenced. An annotation the compiler keeps out of runtime reach (class retention, such as `@NotNull`) is not a reference, since removing its jar changes nothing at runtime.
-_Avoid_: usage, import (a source-level notion with no bytecode trace)
+Any mention of a class in the adopter's bytecode that the running JVM can need: a call, a field access, a construction, a cast or type test, a catch type, a class literal, a type in a descriptor or generic signature, a supertype, or a runtime-visible annotation. Wider than a call edge, so a dependency used only through its annotations or a base class still counts as referenced. An annotation the compiler keeps out of runtime reach (class retention, such as `@NotNull`) is not a reference, since removing its jar changes nothing at runtime. In Go, a reference is anything in woven source that keeps an import of a package outside the include rules, a blank import included, and it names the package's import path.
+_Avoid_: usage, import (on the JVM, a source-level notion with no bytecode trace)
 
 **Absent reference**:
 A reference to a class no loader can find, such as code guarded by a check for an optional library. Reported rather than dropped, since it maps to no dependency.
