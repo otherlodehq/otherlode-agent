@@ -22,3 +22,4 @@ This agent sends neither value and needs no release. Its codec rejects both, as 
 ## Consequences
 
 - A server whose bindings predate this schema reads both values as unknown. It stores what it can and makes no Go-specific judgement.
+- A dependency's cross-instance identity is its group and artifact pairs, without the identity source. A Go module whose path has no slash or dot, such as a workspace module `shared`, and a jar identified by its file name as `shared` in the same service are one dependency. Accepted: a module path almost always has a dot or a slash.
