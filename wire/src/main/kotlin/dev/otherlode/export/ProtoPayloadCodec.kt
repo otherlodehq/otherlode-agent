@@ -1447,7 +1447,10 @@ object ProtoPayloadCodec {
                 DependencyIdentitySource.FILENAME
             }
 
-            ProtoDependencyIdentitySource.DEPENDENCY_IDENTITY_SOURCE_UNSPECIFIED, ProtoDependencyIdentitySource.UNRECOGNIZED -> {
+            ProtoDependencyIdentitySource.DEPENDENCY_IDENTITY_SOURCE_UNSPECIFIED,
+            ProtoDependencyIdentitySource.GO_MODULE,
+            ProtoDependencyIdentitySource.UNRECOGNIZED,
+            -> {
                 throw IllegalArgumentException("unrecognized dependency identity source on the wire: $source")
             }
         }
@@ -1468,7 +1471,10 @@ object ProtoPayloadCodec {
                 DependencyDiscoverySource.LOAD
             }
 
-            ProtoDependencyDiscoverySource.DEPENDENCY_DISCOVERY_SOURCE_UNSPECIFIED, ProtoDependencyDiscoverySource.UNRECOGNIZED -> {
+            ProtoDependencyDiscoverySource.DEPENDENCY_DISCOVERY_SOURCE_UNSPECIFIED,
+            ProtoDependencyDiscoverySource.BUILD_INFO,
+            ProtoDependencyDiscoverySource.UNRECOGNIZED,
+            -> {
                 throw IllegalArgumentException("unrecognized dependency discovery source on the wire: $source")
             }
         }

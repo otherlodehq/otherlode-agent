@@ -312,7 +312,7 @@ message ProbeLocation {
   // The agent never lists a class the bootstrap or platform loader provides, or one read from a
   // directory on the classpath. A name's ExternalClass entry may arrive on a later manifest than
   // the name itself; a name that never gets one belongs to no dependency (a jar of the adopter's
-  // own, an agent jar).
+  // own, an agent jar). A Go agent lists package import paths, not class names.
   repeated string referenced_classes = 17;
   // Set only for a BRANCH probe: an opaque lowercase hex token naming this outcome across builds
   // and instances, compared only for equality. Unset when the agent cannot name the outcome safely.
@@ -726,7 +726,8 @@ message ProbeManifest {
   // before the listing ended, has been delivered on a confirmed manifest. Each dependency's entry
   // is sent only after a confirmed delta send carried its first counts. Once true, it is set on
   // every manifest the instance sends. A listing that failed never sets it. Before it is true, an
-  // empty list of dependencies or absent references means "not listed yet", not "none".
+  // empty list of dependencies or absent references means "not listed yet", not "none". A Go agent
+  // sends every dependency and mapping on its first manifest, sets this there, and sends no counts.
   bool dependencies_listed = 15;
   // Classes withheld for good because the JVM never defined them. Each is sent once and delivered
   // incrementally like unreported_classes. See FailedClass.
@@ -1048,9 +1049,11 @@ enum DependencyDiscoverySource {
   // Seen only when a class from it loaded, such as a jar in a WAR's WEB-INF/lib that the app server
   // opened after premain.
   LOAD = 2;
+  // Listed at startup from a Go binary's build info.
+  BUILD_INFO = 3;
 }
 
-// Where a dependency's identity was read from, most to least reliable.
+// Where a dependency's identity was read from. The JVM sources run from most to least reliable.
 enum DependencyIdentitySource {
   DEPENDENCY_IDENTITY_SOURCE_UNSPECIFIED = 0;
   // META-INF/maven/<group>/<artifact>/pom.properties inside the jar.
@@ -1060,10 +1063,13 @@ enum DependencyIdentitySource {
   // The jar's filename with its version suffix stripped, the version taken from the filename or,
   // when it carries none, from the manifest's Implementation-Version. group_id is empty.
   FILENAME = 3;
+  // A Go module path read from the binary's build info, carried in artifact_id with group_id empty.
+  // The only source a Go agent sends.
+  GO_MODULE = 4;
 }
 
 // One library a dependency carries. The version is an attribute beside the identity, not part of
-// it.
+// it. A Go module has no group, so its module path is the artifact_id.
 message DependencyIdentity {
   // Empty when the identity source carries no group.
   string group_id = 1;
@@ -1072,7 +1078,8 @@ message DependencyIdentity {
   string version = 3;
 }
 
-// One dependency this instance has seen: a jar that is not the adopter's own code.
+// One dependency this instance has seen: a jar that is not the adopter's own code, or in Go a
+// module.
 //
 // dependency_id is per instance, like class_id and endpoint_id. A dependency's cross-instance
 // identity is the sorted set of group_id:artifact_id pairs in identities (for an ordinary jar, the
@@ -1085,10 +1092,11 @@ message DependencyLocation {
   // At least one. A shaded jar that bundles several libraries carries one per library.
   repeated DependencyIdentity identities = 2;
   DependencyIdentitySource identity_source = 3;
-  // For display only, such as the jar path or BOOT-INF/lib/x.jar.
+  // For display only, such as the jar path or BOOT-INF/lib/x.jar. In Go, path@version, or
+  // path => replacement when the build replaced the module.
   string location = 4;
   DependencyDiscoverySource discovery_source = 5;
-  // Total classes in the jar, set when the listing knows it.
+  // Total classes in the jar, set when the listing knows it. A Go agent never sets it.
   optional int32 class_count = 6;
   // How this dependency relates to the run's SBOM. SBOM_MATCH_UNSPECIFIED when the run sent no
   // readable SBOM. The SBOM never changes a dependency's identity, and its coordinates apply only to
@@ -1164,7 +1172,8 @@ message SbomReport {
 
 // loaded_classes_total counts distinct class names ever seen loaded from the dependency. It is
 // cumulative from process start and merged with max(), like ProbeDelta.hits_total. first_loaded_at
-// has the same "first observed by a flush" precision as ProbeDelta.first_seen_at.
+// has the same "first observed by a flush" precision as ProbeDelta.first_seen_at. A Go agent sends
+// none, so a missing delta for a BUILD_INFO dependency does not mean nothing loaded.
 message DependencyDelta {
   int32 dependency_id = 1;
   int64 first_loaded_at = 2;
@@ -1174,7 +1183,7 @@ message DependencyDelta {
 // A loaded class's own references outside any probed method: annotations on the class, its
 // supertypes, its field types, the signatures of methods without a probe (abstract, native), and
 // anything else not held by a probed method. The same listing rule as
-// ProbeLocation.referenced_classes applies.
+// ProbeLocation.referenced_classes applies. A Go agent lists package import paths.
 message ClassReferences {
   int32 class_id = 1;
   repeated string referenced_classes = 2;
@@ -1194,6 +1203,7 @@ message NothingToProbeClass {
 // refers to that instance's DependencyLocation records, whichever payload, manifest or baseline,
 // carries the mapping.
 message ExternalClass {
+  // For a Go agent, a package import path.
   string class_name = 1;
   // Set exactly when absent is false.
   optional int32 dependency_id = 2;

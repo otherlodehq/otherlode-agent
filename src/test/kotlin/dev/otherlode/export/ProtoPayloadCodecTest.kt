@@ -1477,6 +1477,37 @@ class ProtoPayloadCodecTest {
     }
 
     @Test
+    fun `a Go module identity or build info discovery on the wire is rejected`() {
+        fun manifestWith(dependency: ProtoDependencyLocation.Builder): ByteArray =
+            ProtoProbeManifest
+                .newBuilder()
+                .addDependencies(dependency)
+                .build()
+                .toByteArray()
+
+        fun goDependency(): ProtoDependencyLocation.Builder =
+            ProtoDependencyLocation
+                .newBuilder()
+                .setDependencyId(0)
+                .addIdentities(ProtoDependencyIdentity.newBuilder().setArtifactId("github.com/google/uuid").setVersion("v1.6.0"))
+                .setIdentitySource(ProtoDependencyIdentitySource.GO_MODULE)
+                .setLocation("github.com/google/uuid@v1.6.0")
+                .setDiscoverySource(ProtoDependencyDiscoverySource.BUILD_INFO)
+
+        assertFailsWith<IllegalArgumentException> { ProtoPayloadCodec.decodeProbeManifest(manifestWith(goDependency())) }
+        assertFailsWith<IllegalArgumentException> {
+            ProtoPayloadCodec.decodeProbeManifest(
+                manifestWith(goDependency().setIdentitySource(ProtoDependencyIdentitySource.POM_PROPERTIES)),
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ProtoPayloadCodec.decodeProbeManifest(
+                manifestWith(goDependency().setDiscoverySource(ProtoDependencyDiscoverySource.STARTUP_CLASSPATH)),
+            )
+        }
+    }
+
+    @Test
     fun `a Go error return routine kind on the wire is rejected`() {
         val wire =
             ProtoProbeManifest
@@ -3474,6 +3505,8 @@ class ProtoPayloadCodecTest {
         assertEquals(12, ProtoGeneratedBy.TRAIT_FORWARDER_VALUE)
         assertEquals(13, ProtoGeneratedBy.CLASS_DELEGATION_VALUE)
         assertEquals(14, ProtoGeneratedBy.GO_GENERATED_FILE_VALUE)
+        assertEquals(4, ProtoDependencyIdentitySource.GO_MODULE_VALUE)
+        assertEquals(3, ProtoDependencyDiscoverySource.BUILD_INFO_VALUE)
     }
 
     @Test
