@@ -237,7 +237,7 @@ An endpoint module that counts the route another instrumentation already resolve
 _Avoid_: OTel module, adapter
 
 **Framework marker**:
-A class, or a set of classes, that loads only once one framework's own routing is set up to serve, with the narrow claim it supports. The agent reports a marker it saw load; the server decides whether that routing is covered. In Go, a marker is a framework package the binary links, which claims less: linked, not set up to serve.
+A class, or a set of classes, that loads only once one framework's own routing is set up to serve, with the narrow claim it supports. The agent reports a marker it saw load; the server decides whether that routing is covered. In Go, a marker is a framework package the binary links, which claims less: linked, not set up to serve. A Go run sends it whenever the package is linked, whatever endpoint modules exist.
 _Avoid_: framework detection, uncovered framework (that is the server's verdict, not the observation)
 
 **Inherited annotation**:
