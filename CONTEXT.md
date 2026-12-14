@@ -210,6 +210,10 @@ A small integer the registry assigns to an endpoint the first time it is seen. U
 The method or object the framework invokes for an endpoint. Recorded on the endpoint as a label naming a manifest method where the framework exposes one, or a class name where only the object is known. A handler the framework reports as a pass-through is recorded as the one probed method it forwards to, through the forwarder table.
 _Avoid_: controller, action
 
+**Registrant package**:
+In Go, the import path of the code that registered an endpoint: the first caller outside `net/http` when the pattern was registered. It says whose route it is when the handler's own class does not, such as a handler wrapped in another package's middleware.
+_Avoid_: owner, caller package
+
 **Forwarder table**:
 The agent's own map from a pass-through a framework can report as a handler to the one probed method it forwards to, such as scalac's `$adapted` forwarder or a kotlinc reference class's `handle`. The method tier's analysis fills it, only for handler interfaces, and it is never sent.
 _Avoid_: alias table, handler map
@@ -233,7 +237,7 @@ An endpoint module that counts the route another instrumentation already resolve
 _Avoid_: OTel module, adapter
 
 **Framework marker**:
-A class, or a set of classes, that loads only once one framework's own routing is set up to serve, with the narrow claim it supports. The agent reports a marker it saw load; the server decides whether that routing is covered.
+A class, or a set of classes, that loads only once one framework's own routing is set up to serve, with the narrow claim it supports. The agent reports a marker it saw load; the server decides whether that routing is covered. In Go, a marker is a framework package the binary links, which claims less: linked, not set up to serve.
 _Avoid_: framework detection, uncovered framework (that is the server's verdict, not the observation)
 
 **Inherited annotation**:
