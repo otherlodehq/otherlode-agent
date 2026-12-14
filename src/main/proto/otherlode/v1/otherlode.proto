@@ -690,7 +690,7 @@ message SkippedClass {
 
 // Sent incrementally, per instance and run: a flush carries only what no confirmed manifest has
 // carried yet. Endpoints and disabled endpoint modules share the same incremental delivery, and an
-// endpoint whose handler join changed since it was sent goes out again.
+// endpoint whose handler join or registrant package changed since it was sent goes out again.
 //
 // Each process's own registry assigns class_id in the order that process's classes load, so the
 // same class_id can mean a different class in two instances of the same (service, version), or in
@@ -777,8 +777,9 @@ message ProbeManifest {
   SbomReport sbom = 25;
   // Loaded classes with nothing to probe, with their references. See NothingToProbeClass.
   repeated NothingToProbeClass nothing_to_probe_classes = 26;
-  // A Go run's build-time include rules, as Go import paths, set on every manifest it sends. A JVM
-  // run leaves it unset: its rules travel on its class listing and its static baseline.
+  // A Go run's build-time include rules, as Go import paths, the same rules as on its static
+  // baseline. Unset in a JVM run, and from a Go agent that predates the field; unset means the
+  // rules are unknown, never that nothing is in scope.
   IncludeRules include_rules = 27;
 }
 
@@ -984,7 +985,8 @@ enum EndpointTemplateKind {
 // One endpoint the framework serves. endpoint_id is per instance, like class_id: cross-instance
 // identity is (verb, route_template, template_kind), never endpoint_id.
 //
-// The agent sends a record again when a field it learns later, the handler join, changes.
+// The agent sends a record again when a field it learns later, the handler join or the registrant
+// package, changes. A record sent again replaces the earlier one, and an unset field there clears it.
 message EndpointLocation {
   int32 endpoint_id = 1;
   // Uppercase HTTP method, or "*" when the framework leaves it unconstrained.
@@ -1006,9 +1008,8 @@ message EndpointLocation {
   // Whether route_template is a path or a regex. UNSPECIFIED from an agent that predates the
   // field, which sends only paths.
   EndpointTemplateKind template_kind = 10;
-  // The import path of the package whose code registered the route. Unset when the agent does not
-  // know it, when the registrations it merged into this record name more than one package, and in
-  // a JVM run.
+  // The import path of the package whose code registered the route. Unset when the agent cannot
+  // name one package for the record, and in a JVM run.
   optional string registrant_package = 11;
 }
 
@@ -1028,8 +1029,8 @@ message EndpointDelta {
 message DisabledEndpointModule {
   string module = 1;
   // Free text for a person: the failure, for HOOK_UNMATCHED the hooked method and its class,
-  // for CONFIGURED_OFF the setting that kept the module off, or for ROUTES_NOT_COUNTED what the
-  // runtime lacks.
+  // for CONFIGURED_OFF the setting that kept the module off, for ROUTES_NOT_COUNTED what the
+  // runtime lacks, or for TOO_MANY_ROUTES the route that found no slot.
   string reason = 2;
   int64 disabled_at = 3;
   DisabledEndpointModuleKind kind = 4;
@@ -1059,7 +1060,8 @@ enum DisabledEndpointModuleKind {
   // at. The module declares none of them.
   ROUTES_NOT_COUNTED = 7;
   // A new route found no free slot to count it in. The module declared routes before that, and
-  // counts none of them once it is off.
+  // counts none of them once it is off. The route that found no slot may be absent from the
+  // module's declared endpoints.
   TOO_MANY_ROUTES = 8;
 }
 

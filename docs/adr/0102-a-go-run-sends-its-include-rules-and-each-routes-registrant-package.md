@@ -11,7 +11,7 @@ otherlode-go counts `net/http` endpoints, `net/http/pprof`'s and `expvar`'s incl
 - **`ProbeManifest.include_rules`,** an `IncludeRules` at the next free field number. A Go run sets it on every manifest it sends, holding the include rules its binary was built with, as Go import paths. A JVM run leaves it unset: its rules travel on its class listing and its static baseline.
 - **`EndpointLocation.registrant_package`,** an optional string at the next free field number. It is the import path of the code that registered the route, when the handler's own class does not settle whose route it is. A Go run sets it when it knows the registrant. It leaves it unset when an endpoint's registrations name two registrants. A JVM run leaves it unset.
 
-- **`DisabledEndpointModuleKind.TOO_MANY_ROUTES`,** a new value at the next free number (8). A Go run sends it when a new route identity finds no free slot (otherlode-go ADR 0020), so the module counts part of its routes and is switched off. `ROUTES_NOT_COUNTED` would say the module declared nothing, which is false: it declared routes, and no slot was left to count them.
+- **`DisabledEndpointModuleKind.TOO_MANY_ROUTES`,** a new value at the next free number (8). A Go run sends it when a new route identity finds no free slot (otherlode-go ADR 0020), so the module is switched off whole and counts none of its routes. The route that found no slot may be missing from its declared endpoints. `ROUTES_NOT_COUNTED` would say the module declared nothing, which is false: it declared routes, and no slot was left to count them.
 
 This agent sends none of the three and needs no release. The two fields and the new kind go to the proto in one commit.
 
