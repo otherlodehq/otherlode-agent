@@ -234,20 +234,23 @@ message DeltaBatch {
 
 // Why code outside scope may call a method that no in-scope code calls. Set only on a METHOD probe,
 // which has at most one reason. An annotation wins over an override, and the first annotation in
-// class-file order wins.
+// class-file order wins. In a Go run the first reason that applies wins, in this order:
+// OVERRIDES_METHOD, PACKAGE_VARIABLE, LINKNAME, CGO_EXPORT, ASSEMBLY.
 message OutsideCaller {
   OutsideCallerKind kind = 1;
-  // The type that gives the reason, dotted. What it names depends on kind.
+  // What gives the reason. What it names, and its form, depend on kind: a dotted type for a JVM
+  // run, and for a Go run the name its kind's comment gives.
   string type_name = 2;
 }
 
 enum OutsideCallerKind {
   // Never sent. A consumer reads this value as no outside caller.
   OUTSIDE_CALLER_KIND_UNSPECIFIED = 0;
-  // The method overrides or implements a method that an out-of-scope type declares. In a Go run it
-  // is a method that implements an out-of-scope interface. type_name is that declaring type, such
-  // as java.lang.Runnable or java.lang.Object. It is the first one found in this order: the
-  // superclass and its supertypes, then each interface in declaration order with its supertypes.
+  // The method overrides or implements a method that an out-of-scope type declares. type_name is
+  // that declaring type, such as java.lang.Runnable or java.lang.Object. It is the first one found
+  // in this order: the superclass and its supertypes, then each interface in declaration order
+  // with its supertypes. In a Go run it is an out-of-scope interface the method implements, named
+  // as the run names a class.
   OVERRIDES_METHOD = 1;
   // The method, or one of its parameters, carries an annotation from the agent's list of callback
   // annotations, directly or through meta-annotations. type_name is the annotation as written on
