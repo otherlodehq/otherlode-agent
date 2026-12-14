@@ -777,6 +777,9 @@ message ProbeManifest {
   SbomReport sbom = 25;
   // Loaded classes with nothing to probe, with their references. See NothingToProbeClass.
   repeated NothingToProbeClass nothing_to_probe_classes = 26;
+  // A Go run's build-time include rules, as Go import paths, set on every manifest it sends. A JVM
+  // run leaves it unset: its rules travel on its class listing and its static baseline.
+  IncludeRules include_rules = 27;
 }
 
 // Evidence that a framework's own routing loaded in this JVM: every class of one of the marker's
@@ -1003,6 +1006,10 @@ message EndpointLocation {
   // Whether route_template is a path or a regex. UNSPECIFIED from an agent that predates the
   // field, which sends only paths.
   EndpointTemplateKind template_kind = 10;
+  // The import path of the package whose code registered the route. Unset when the agent does not
+  // know it, when the registrations it merged into this record name more than one package, and in
+  // a JVM run.
+  optional string registrant_package = 11;
 }
 
 // hits_total has the same cumulative, max()-merged semantics as
@@ -1051,6 +1058,9 @@ enum DisabledEndpointModuleKind {
   // The framework declares routes on a runtime where the module has no dispatch point to count them
   // at. The module declares none of them.
   ROUTES_NOT_COUNTED = 7;
+  // A new route found no free slot to count it in. The module declared routes before that, and
+  // counts none of them once it is off.
+  TOO_MANY_ROUTES = 8;
 }
 
 // How the agent learned of a dependency.
