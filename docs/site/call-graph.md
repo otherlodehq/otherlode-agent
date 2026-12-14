@@ -70,7 +70,7 @@ The testkit's `RootKind` has five kinds of root.
 | `UNTAKEN_OUTCOME` | A branch outcome that never ran, in a method that did. | Delete that side of the branch. See below. |
 | `CLASS_FINDING` | A class that is never loaded, never initialised or never instantiated. | The class is the finding. The testkit lists its cluster only when it holds more than the methods the finding already covers. |
 
-Otherlode has one more kind, for a method called only by tests. See its [root kinds](/docs/server/unreached-clusters#root-kinds).
+Otherlode has more kinds, such as one for a method called only by tests. See its [root kinds](/docs/server/unreached-clusters#root-kinds).
 
 ### An untaken outcome roots the cluster behind it
 
