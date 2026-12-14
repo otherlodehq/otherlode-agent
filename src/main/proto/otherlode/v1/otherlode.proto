@@ -256,8 +256,9 @@ enum OutsideCallerKind {
   // annotations, directly or through meta-annotations. type_name is the annotation as written on
   // the method or parameter, so a composed annotation is named, not the one it carries.
   CALLBACK_ANNOTATION = 2;
-  // Go only. A package-level variable's initialiser holds the function as a value, and it runs at
-  // program start. type_name is the variable: its package's import path, a dot and its name.
+  // Go only. A package-level variable's initialiser refers to the function, or reaches it through
+  // a conversion, and it runs at program start. type_name is the variable: its package's import
+  // path, a dot and its name. It is empty when the variable is the blank identifier.
   PACKAGE_VARIABLE = 3;
   // Go only. A //go:linkname directive names the function, so code the compiler does not see may
   // call it. type_name is empty.
