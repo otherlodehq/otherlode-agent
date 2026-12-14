@@ -2160,6 +2160,24 @@ class ProtoPayloadCodecTest {
     }
 
     @Test
+    fun `a disabled module kind only a Go agent sends fails to decode`() {
+        val bytes =
+            ProtoProbeManifest
+                .newBuilder()
+                .setResource(ProtoResourceAttributes.newBuilder().setServiceName("checkout").setRunId("run-1"))
+                .addDisabledEndpointModules(
+                    dev.otherlode.proto.DisabledEndpointModule
+                        .newBuilder()
+                        .setModule("net-http")
+                        .setReason("r")
+                        .setKind(ProtoDisabledEndpointModuleKind.TOO_MANY_ROUTES),
+                ).build()
+                .toByteArray()
+
+        assertFailsWith<IllegalArgumentException> { ProtoPayloadCodec.decodeProbeManifest(bytes) }
+    }
+
+    @Test
     fun `every disabled endpoint module kind survives a round trip`() {
         for (kind in DisabledEndpointModuleKind.entries) {
             val manifest =

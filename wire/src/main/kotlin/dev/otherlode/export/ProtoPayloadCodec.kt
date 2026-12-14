@@ -1255,7 +1255,9 @@ object ProtoPayloadCodec {
                 DisabledEndpointModuleKind.ROUTES_NOT_COUNTED
             }
 
-            ProtoDisabledEndpointModuleKind.UNRECOGNIZED -> {
+            ProtoDisabledEndpointModuleKind.TOO_MANY_ROUTES,
+            ProtoDisabledEndpointModuleKind.UNRECOGNIZED,
+            -> {
                 throw IllegalArgumentException("unrecognized disabled endpoint module kind on the wire: $kind")
             }
         }
