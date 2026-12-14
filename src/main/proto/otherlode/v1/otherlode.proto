@@ -795,10 +795,11 @@ message ProbeManifest {
   // baseline. Unset in a JVM run, and from a Go agent that predates the field; unset means the
   // rules are unknown, never that nothing is in scope.
   IncludeRules include_rules = 27;
-  // True when this manifest carries the run's call edges and every edge whose callee package has
-  // probes resolved to a probe the run declares. Set only by a Go run. Unset in a JVM run, whose
-  // edges are always recorded, and from a Go run whose edges are absent or not whole; for a Go run
-  // unset means an empty caller list is not an observation.
+  // True when the run sends its call edges and every edge whose callee package has probes resolved
+  // to a probe the run declares. Set only by a Go run, with the same value on every manifest it
+  // sends, one that carries no classes included. Unset in a JVM run, whose edges are always
+  // recorded, and from a Go run whose edges are absent or not whole; for a Go run unset on any of
+  // its manifests means an empty caller list is not an observation.
   bool call_edges_recorded = 28;
 }
 
