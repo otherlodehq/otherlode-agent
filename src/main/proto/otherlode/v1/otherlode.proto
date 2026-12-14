@@ -244,15 +244,26 @@ message OutsideCaller {
 enum OutsideCallerKind {
   // Never sent. A consumer reads this value as no outside caller.
   OUTSIDE_CALLER_KIND_UNSPECIFIED = 0;
-  // The method overrides or implements a method that an out-of-scope type declares. type_name is
-  // that declaring type, such as java.lang.Runnable or java.lang.Object. It is the first one found
-  // in this order: the superclass and its supertypes, then each interface in declaration order
-  // with its supertypes.
+  // The method overrides or implements a method that an out-of-scope type declares. In a Go run it
+  // is a method that implements an out-of-scope interface. type_name is that declaring type, such
+  // as java.lang.Runnable or java.lang.Object. It is the first one found in this order: the
+  // superclass and its supertypes, then each interface in declaration order with its supertypes.
   OVERRIDES_METHOD = 1;
   // The method, or one of its parameters, carries an annotation from the agent's list of callback
   // annotations, directly or through meta-annotations. type_name is the annotation as written on
   // the method or parameter, so a composed annotation is named, not the one it carries.
   CALLBACK_ANNOTATION = 2;
+  // Go only. A package-level variable's initialiser holds the function as a value, and it runs at
+  // program start. type_name is the variable: its package's import path, a dot and its name.
+  PACKAGE_VARIABLE = 3;
+  // Go only. A //go:linkname directive names the function, so code the compiler does not see may
+  // call it. type_name is empty.
+  LINKNAME = 4;
+  // Go only. An //export directive exports the function to C. type_name is empty.
+  CGO_EXPORT = 5;
+  // Go only. The function's package has assembly, which may call it. type_name is the package's
+  // import path.
+  ASSEMBLY = 6;
 }
 
 // One probe of a woven class. An INITIALIZER_RETURNED or INITIALIZER_THREW slot carries class_id,
@@ -781,6 +792,11 @@ message ProbeManifest {
   // baseline. Unset in a JVM run, and from a Go agent that predates the field; unset means the
   // rules are unknown, never that nothing is in scope.
   IncludeRules include_rules = 27;
+  // True when this manifest carries the run's call edges and every edge whose callee package has
+  // probes resolved to a probe the run declares. Set only by a Go run. Unset in a JVM run, whose
+  // edges are always recorded, and from a Go run whose edges are absent or not whole; for a Go run
+  // unset means an empty caller list is not an observation.
+  bool call_edges_recorded = 28;
 }
 
 // Evidence that a framework's own routing loaded in this JVM: every class of one of the marker's

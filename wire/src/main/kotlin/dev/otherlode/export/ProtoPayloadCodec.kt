@@ -554,7 +554,12 @@ object ProtoPayloadCodec {
             ProtoOutsideCallerKind.OUTSIDE_CALLER_KIND_UNSPECIFIED -> null
             ProtoOutsideCallerKind.OVERRIDES_METHOD -> OutsideCallerKind.OVERRIDES_METHOD
             ProtoOutsideCallerKind.CALLBACK_ANNOTATION -> OutsideCallerKind.CALLBACK_ANNOTATION
-            ProtoOutsideCallerKind.UNRECOGNIZED -> throw IllegalArgumentException("unrecognized outside caller kind on the wire: $kind")
+            ProtoOutsideCallerKind.PACKAGE_VARIABLE,
+            ProtoOutsideCallerKind.LINKNAME,
+            ProtoOutsideCallerKind.CGO_EXPORT,
+            ProtoOutsideCallerKind.ASSEMBLY,
+            ProtoOutsideCallerKind.UNRECOGNIZED,
+            -> throw IllegalArgumentException("unrecognized outside caller kind on the wire: $kind")
         }
 
     private fun toProto(site: BranchSite): ProtoBranchSite {

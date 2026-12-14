@@ -2961,6 +2961,29 @@ class ProtoPayloadCodecTest {
     }
 
     @Test
+    fun `an outside caller kind only a Go agent sends fails to decode`() {
+        for (kind in listOf(
+            ProtoOutsideCallerKind.PACKAGE_VARIABLE,
+            ProtoOutsideCallerKind.LINKNAME,
+            ProtoOutsideCallerKind.CGO_EXPORT,
+            ProtoOutsideCallerKind.ASSEMBLY,
+        )) {
+            val bytes =
+                ProtoProbeManifest
+                    .newBuilder()
+                    .addProbes(
+                        ProtoProbeLocation
+                            .newBuilder()
+                            .setKind(ProtoProbeKind.METHOD)
+                            .setOutsideCaller(ProtoOutsideCaller.newBuilder().setKind(kind)),
+                    ).build()
+                    .toByteArray()
+
+            assertFailsWith<IllegalArgumentException>(kind.name) { ProtoPayloadCodec.decodeProbeManifest(bytes) }
+        }
+    }
+
+    @Test
     fun `a manifest's failed classes survive a round trip`() {
         val manifest =
             ProbeManifest(
