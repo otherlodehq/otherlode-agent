@@ -406,6 +406,10 @@ A probe present in a manifest whose hit total has stayed at zero. The class load
 The empty delta batch that closes the agent's shutdown flush, sent after its other delta batches and marked as such, so a collector can tell an instance that ended cleanly from one that went silent.
 _Avoid_: last batch, shutdown batch
 
+**Final report**:
+Everything the Go agent sends as its process exits: the manifests not yet sent, the counts since its last flush, then the final flush. Its switch turns the whole send off.
+_Avoid_: final flush (only the closing batch), exit flush
+
 **Never loaded**:
 A class declared by a complete static baseline that never appears in any manifest from that instance. The class was never constructed.
 _Avoid_: dead (a collector's verdict, not an observation)
