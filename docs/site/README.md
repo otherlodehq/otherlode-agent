@@ -1,6 +1,6 @@
 # Customer docs
 
-The pages in this folder are the "Agent" section of the docs at
+The pages in this folder are the "Java agent" section of the docs at
 https://otherlode.dev/docs. After a `v*.*.*` tag's release, the `docs`
 job in `.github/workflows/release.yml` copies this folder into
 `otherlode.dev` at `src/content/docs/agent/<tag>/` and opens a pull
