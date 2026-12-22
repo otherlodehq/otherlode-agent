@@ -66,6 +66,11 @@ internal object SwitchLowering {
         index: Int,
     ): Boolean = insns.getOrNull(index - 1) == STRING_HASH_CODE
 
+    fun isThrowNoWhenBranch(
+        ownerInternalName: String,
+        methodName: String,
+    ): Boolean = ownerInternalName.endsWith(THROW_NO_WHEN_BRANCH_SUFFIX) && methodName == "throwNoWhenBranchMatchedException"
+
     fun isEnumMapRead(insn: Insn): Boolean =
         insn is Insn.Field &&
             insn.opcode == Opcodes.GETSTATIC &&
@@ -426,15 +431,10 @@ internal object SwitchLowering {
             val start = at(target) ?: return null
             val subject = varAt(start, Opcodes.ALOAD) ?: return null
             val helper = insns.getOrNull(start + 1) as? Insn.MethodCall ?: return null
-            val callsHelper =
-                helper.opcode == Opcodes.INVOKESTATIC && helper.owner.endsWith(THROW_NO_WHEN_BRANCH_SUFFIX) &&
-                    helper.name == "throwNoWhenBranchMatchedException" &&
+            return subject.takeIf {
+                helper.opcode == Opcodes.INVOKESTATIC && isThrowNoWhenBranch(helper.owner, helper.name) &&
                     helper.descriptor == "(Ljava/lang/Object;)Ljava/lang/Void;"
-            if (!callsHelper || !plainAt(start + 2, Opcodes.POP)) return null
-            val created = (insns.getOrNull(start + 3) as? Insn.TypeOp)?.takeIf { it.opcode == Opcodes.NEW }?.type ?: return null
-            if (!created.endsWith(NOTHING_VALUE_SUFFIX) || !plainAt(start + 4, Opcodes.DUP)) return null
-            if (insns.getOrNull(start + 5) != Insn.MethodCall(Opcodes.INVOKESPECIAL, created, "<init>", "()V")) return null
-            return subject.takeIf { plainAt(start + 6, Opcodes.ATHROW) }
+            }
         }
 
         private fun simpleName(type: Type): String? =
@@ -471,7 +471,6 @@ internal object SwitchLowering {
     // Matched by suffix because the shaded jar relocates `kotlin/` in string literals.
     private const val NO_WHEN_BRANCH_SUFFIX = "/NoWhenBranchMatchedException"
     private const val THROW_NO_WHEN_BRANCH_SUFFIX = "/ThrowNoWhenBranchMatchedExceptionKt"
-    private const val NOTHING_VALUE_SUFFIX = "/KotlinNothingValueException"
     private const val JAVAC_MAP_PREFIX = "\$SwitchMap\$"
     private const val KOTLIN_MAP_PREFIX = "\$EnumSwitchMapping\$"
     private const val KOTLIN_MAP_OWNER_SUFFIX = "\$WhenMappings"

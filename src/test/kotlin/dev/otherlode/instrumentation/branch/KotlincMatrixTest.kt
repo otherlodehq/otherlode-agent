@@ -5,6 +5,7 @@ import dev.otherlode.export.CallEdge
 import dev.otherlode.export.ConditionPart
 import dev.otherlode.export.ConditionPartKind
 import dev.otherlode.export.GeneratedBy
+import dev.otherlode.export.RoutineKind
 import dev.otherlode.instrumentation.CompilerFixtures
 import net.bytebuddy.jar.asm.ClassReader
 import net.bytebuddy.jar.asm.ClassVisitor
@@ -645,6 +646,30 @@ class KotlincMatrixTest {
             read("enumSubjectValWithElse"),
         )
         assertEquals(Triple(listOf("null") + all, listOf(code("color")), true), read("enumNullable"))
+    }
+
+    @ParameterizedTest(name = "kotlinc {0}")
+    @MethodSource("versions")
+    fun `the side of an exhaustive when that only throws is THROW_ONLY`(version: String) {
+        val analysis = CompilerFixtures.kotlinc(version).analyzeBranches("Switches")
+
+        for (method in listOf("sealedWhen", "sealedSubjectVal", "booleanWhen", "nullableBooleanWhen", "sealedInInlinedDefault")) {
+            val routines = kept(analysis, method).map { site -> site.outcomes.map { it.routine } }
+            assertEquals(1, routines.last().count { it == RoutineKind.THROW_ONLY }, "$method: $routines")
+            assertEquals(1, routines.flatten().count { it == RoutineKind.THROW_ONLY }, "$method: $routines")
+        }
+    }
+
+    @ParameterizedTest(name = "kotlinc {0}")
+    @MethodSource("versions")
+    fun `an exhaustive when over an enum in an inlined default argument lists no default`(version: String) {
+        val analysis = CompilerFixtures.kotlinc(version).analyzeBranches("Switches")
+
+        for (method in listOf("enumInInlinedDefault", "enumNameInInlinedDefault")) {
+            val site = kept(analysis, method).single()
+            assertEquals(listOf("RED", "GREEN", "BLUE"), outcomes(site), method)
+            assertTrue(site.site.throwingDefault, method)
+        }
     }
 
     @ParameterizedTest(name = "kotlinc {0}")
