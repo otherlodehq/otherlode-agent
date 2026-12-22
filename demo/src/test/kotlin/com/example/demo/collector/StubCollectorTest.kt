@@ -4,6 +4,7 @@ import com.google.protobuf.MessageLite
 import dev.otherlode.proto.BranchOutcome
 import dev.otherlode.proto.BranchRole
 import dev.otherlode.proto.BranchSite
+import dev.otherlode.proto.ClassListing
 import dev.otherlode.proto.ClassLocation
 import dev.otherlode.proto.DeclaredClass
 import dev.otherlode.proto.DeclaredMethod
@@ -80,6 +81,13 @@ class StubCollectorTest {
         val baseline = StaticBaseline.newBuilder().setChunkCount(1)
         assertEquals(400, post("static-baseline", baseline.setResource(resource("")).build()))
         assertEquals(202, post("static-baseline", baseline.setResource(resource("run-1")).build()))
+    }
+
+    @Test
+    fun `a class listing with an empty run id is answered 400, and one with a run id 202`() {
+        val listing = ClassListing.newBuilder().addClassNames("com.acme.Listed").setChunkCount(1)
+        assertEquals(400, post("class-listing", listing.setResource(resource("")).build()))
+        assertEquals(202, post("class-listing", listing.setResource(resource("run-1")).build()))
     }
 
     @Test
