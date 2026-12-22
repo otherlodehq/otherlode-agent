@@ -1,128 +1,126 @@
 ---
 title: Unreached code and the call graph
-description: Why a list of never-hit methods is not enough, how call edges group unreached code into clusters, and what each kind of cluster root tells you about deleting it.
+description: How never-hit methods are grouped into clusters you can delete together, what each kind of cluster root tells you, and what to check before you delete one.
 order: 70
 ---
 
-A method with zero hits may have zero hits only because its one caller has zero hits too. Delete the callee and keep the caller, and you gain nothing. Delete the caller and keep the callee, and you leave dead code behind. So the agent also records which methods in your code each method refers to. Otherlode and the testkit join those references into a call graph and group never-hit methods into unreached clusters.
+Dead code rarely comes one method at a time. If nothing calls `LegacyExport.run()`, the six helpers that only it calls never run either, and a plain list of never-hit methods shows you seven findings where you have one decision to make.
 
-An unreached cluster is a root plus every never-hit method that the root reaches and whose in-scope callers are all inside the cluster. Deleting the root removes the whole cluster.
+An **unreached cluster** is that decision: one root, and every never-hit method that would have no caller left once the root is gone. You look at the root, and if it can go, the whole cluster goes with it.
 
-## What a call edge is
-
-A call edge is one method's reference to another method, or to a class's static initialiser. The agent reads it from the caller's bytecode when the class loads and sends it once with the class. The agent counts nothing per call, so edges add no cost to a request. An edge says that the caller's code can reach the callee, not that it did. The hit counts say what ran.
-
-- **Only your code is in the graph.** The agent records an edge only when the callee is inside your [`includePackages`](configuration) scope. A call into the JDK, a framework or a library leaves no edge. The agent records those classes as [references](dependencies#what-counts-as-a-reference) to your dependencies, which never feed into clusters.
-- **An edge names the callee as the bytecode does.** The agent does not resolve which override a virtual call lands on. It sends each class's superclass and interfaces with the class, and Otherlode and the testkit use them to widen a virtual call to every override they know and to walk up to an inherited method.
-
-## Which code shapes make an edge
-
-Each of these records an edge from the method that contains it.
-
-| Code shape | Edge |
-|---|---|
-| A method call | An edge to the callee. |
-| `new Foo()` | An edge to `Foo`'s constructor. |
-| Reading or writing a static field of another class in scope | An edge to that class's static initialiser. |
-| A call into another class in scope | Also an edge to that class's static initialiser. |
-| A lambda or method reference compiled to `invokedynamic` | A creation edge to the lambda body or the referenced method. |
-| `new` or a read of `INSTANCE` on a body class | A creation edge to each method the body class declares. |
-
-A creation edge reaches its target the way a call does. A static field access on the class's own fields records no edge, and an instance field access records none at all. With the static field rule, a class used only through its constants joins the cluster of the method that reads them.
-
-### Body classes
-
-A body class carries code its creator hands to someone else to run: an anonymous class, a local class, a Kotlin object expression, or a Kotlin lambda compiled to a class. Every suspend lambda is one. The agent treats the creating method as the caller of every method the body class declares, so a Ktor `handle { }` body is reached from the method that builds the route.
-
-### Pass-throughs
-
-Compilers generate methods that only forward a call, such as a bridge method, an `access$` accessor, Kotlin's `$default` method and the class kotlinc generates for a function reference. A forwarder has no probe of its own. The agent follows it and gives its callees to whoever referenced it, even across classes. So `x.f(1)` on a function with a default argument reaches `f`, and `::twice` gives its creator an edge to `twice`. If the agent cannot read a class's bytes, the edge stays as written and names the forwarder.
-
-## Which edges are missing
-
-The graph is static, so these leave no edge:
-
-- **Calls through reflection, or by name from a framework.** Nothing in your bytecode names the callee.
-- **A framework calling a named class of yours through an interface.** No in-scope method refers to it, so if it never ran it is a root with no caller. [Outside callers](#outside-callers) label the common cases. Lambdas and body classes are not affected, since their creator is in scope.
-- **`invokedynamic` call sites other than `LambdaMetafactory`.** String concatenation and similar call sites record nothing.
+To build clusters, the agent also records which of your methods refer to which. Otherlode and the [testkit](testkit) join those references into a call graph and combine it with the hit counts.
 
 ## How a cluster forms
 
-A never-hit method is a root when it has no in-scope caller at all, or when at least one of its callers has hits. The cluster grows from a root by adding each never-hit method that the cluster reaches and whose every in-scope caller is already inside the cluster.
+A never-hit method becomes a root when nothing in your code calls it, or when one of its callers has run. From there, the cluster takes in each never-hit method whose callers are all in the cluster already.
 
-- **A method called from two clusters belongs to neither.** Deleting either root alone would leave it called.
-- **A cycle of never-hit methods that nothing outside the cycle calls has no root.** No cluster lists it. The methods still appear as never hit.
-- **Whole classes fold together.** A class that never loaded, never initialised or never instantiated is a class finding, and a cluster that holds all of its methods lists the class once. A cluster reaches through a constructor of a class nothing constructed, such as a utility class's private constructor, but never lists it.
+"Your code" means the classes under your [`includePackages`](configuration#includepackages-and-excludepackages). A few consequences are worth knowing when you read a cluster:
 
-Edges into Kotlin inline functions resolve to nothing, because the compiler copies an inline body into its callers. Generated methods are not nodes, but a lookup that lands on one continues along its own edges. A generated method with hits counts as a hit caller, as when a `HashMap` calls a data class's `hashCode`.
-
-A never-loaded class joins a cluster only through the static baseline's edges, so a cluster that includes classes that never loaded needs [`staticBaselineEnabled`](configuration) on.
+- **A method called from two clusters is in neither**, because deleting one root would leave it with a caller.
+- **Never-hit methods that only call each other in a loop have no root**, so no cluster shows them. They still appear as never hit.
+- **A whole unused class is listed once.** If a class never loaded, was never initialised or was never instantiated, and the cluster holds all of its methods, the cluster names the class in their place.
+- **Classes that never loaded are missing unless you turn on [`staticBaselineEnabled`](classes#never-loaded).** Without it, the agent never sees what they call.
 
 ## Root kinds
 
-The testkit's `RootKind` has five kinds of root.
+The kind of root tells you how strong the case for deletion is. These are the names in the testkit's `RootKind`. Otherlode shows [the same kinds in words, and a few more](/docs/server/unreached-clusters#root-kinds).
 
 | Root kind | What the root is | What to make of it |
 |---|---|---|
-| `UNCALLED` | A method with no in-scope caller and no outside caller. | The strongest case for deletion. Check [Before you delete](#before-you-delete) first. |
-| `CALLED_FROM_OUTSIDE_SCOPE` | A method with no in-scope caller, but with an [outside caller](#outside-callers). | Code you do not own may call it. |
-| `REACHED_FROM_HIT` | A method that a caller with hits refers to, with the call not behind an untaken branch outcome. | Not dead by structure. Read the callers the cluster names. Usually this is an override that a virtual call never reached, or a call that an exception cut short. |
-| `UNTAKEN_OUTCOME` | A branch outcome that never ran, in a method that did. | Delete that side of the branch. See below. |
-| `CLASS_FINDING` | A class that is never loaded, never initialised or never instantiated. | The class is the finding. The testkit lists its cluster only when it holds more than the methods the finding already covers. |
-
-Otherlode has more kinds, such as one for a method called only by tests. See its [root kinds](/docs/server/unreached-clusters#root-kinds).
+| `UNCALLED` | A method that nothing in your code calls, with no sign that anything outside calls it | The strongest case for deletion. Check [before you delete](#before-you-delete) first |
+| `CALLED_FROM_OUTSIDE_SCOPE` | A method that nothing in your code calls, but that a framework or library may. See [outside callers](#outside-callers) | Find out whether anything still triggers it |
+| `UNTAKEN_OUTCOME` | One side of a condition that never ran, in a method that did | Delete that side of the condition. See [below](#an-untaken-outcome-roots-the-cluster-behind-it) |
+| `CLASS_FINDING` | A class that never loaded, was never initialised or was never instantiated | Decide about the class. The testkit lists its cluster only when it holds more than the class's own methods |
+| `REACHED_FROM_HIT` | A method that a running method refers to, where no untaken condition explains why it wasn't called | Don't treat it as dead. Read the callers that the cluster names. It is usually an override that a virtual call never landed on, or a call that an exception got in the way of |
 
 ### An untaken outcome roots the cluster behind it
 
-For each edge, the agent records the innermost branch outcome its call site sits behind, and the edge counts as a call from that outcome, not from the method. Suppose an `if` in a method that runs on every request has a side that never ran, and that side constructs a `LegacyDiscountCalculator` and calls its `apply`. The untaken outcome is the root, and the constructor and `apply` join its cluster. Deleting that side of the `if` removes the cluster. An outcome root with no method behind it gives no cluster.
+Often a method runs all the time but one side of an `if` in it never does:
 
-Routine branch outcomes, such as the null side of a null check that calls nothing, and outcomes the agent could not read, are not nodes. A call they guard starts at its method instead. See [methods and branches](methods-and-branches) for which outcomes those are.
+```java
+if (order.usesLegacyDiscount()) {
+    total = new LegacyDiscountCalculator().apply(total);
+}
+```
 
-A method called under two different untaken outcomes belongs to neither cluster.
+The agent records which branch outcome each call sits behind, so a call in there counts as coming from that side of the `if` and not from the method. The untaken outcome is the root, and `LegacyDiscountCalculator`'s constructor and `apply` are in its cluster. If the untaken side calls nothing of yours, there is no cluster, and the outcome is only listed as never hit.
+
+[Routine outcomes](methods-and-branches#routine-outcomes), such as the null side of a simple null check, and [outcomes the agent couldn't read](methods-and-branches#unread-shapes) can't be roots. A call behind one counts as coming from the method.
 
 ### Outside callers
 
-Some code is called by something outside your bytecode: a web framework calls your handler, a scheduler calls your `@Scheduled` method, and whoever holds a `Runnable` calls its `run`. The agent labels each such method with the reason code outside your scope may call it. `ProbeRef.outsideCaller` carries the label in the testkit. The reason is one of two:
+Plenty of code is called by something that isn't yours: a web framework calls your handlers, a scheduler calls your `@Scheduled` methods, an executor calls `run()`. The agent can't see those calls, but it can see the signs of them, and labels the method with one of two reasons:
 
-- `OVERRIDES_METHOD`: the method overrides or implements a method that a type outside your scope declares, such as `java.lang.Runnable` or `java.lang.Object`. The label names that type.
-- `CALLBACK_ANNOTATION`: the method, or one of its parameters, carries an annotation that a framework calls methods by, such as `@EventListener` or `@GetMapping`, or a method it overrides carries one that its framework honours there. The label names the annotation as written, so the label names an annotation you composed yourself, not the one it carries.
+- **`OVERRIDES_METHOD`**: the method overrides or implements one declared outside your code. The label names the type that declares it, such as `java.lang.Runnable` or `java.lang.Object`.
+- **`CALLBACK_ANNOTATION`**: the method, or one of its parameters, has an annotation that a framework calls methods by, such as `@GetMapping` or `@EventListener`. The label names the annotation as you wrote it, so one that you composed yourself appears under its own name.
 
-The agent has a built-in list of callback annotations, covering Spring, Jakarta and `javax`, JAX-RS, the Kafka, Rabbit and JMS listeners, Micronaut, Quarkus, Temporal, Axon and others. For a framework the list does not cover, such as an in-house dispatcher, name its annotations in the [`callbackAnnotations`](configuration#callbackannotations) option. A named annotation counts on a method only, never on a parameter, and passes down from any superclass or interface method. An annotation that is neither on the list nor named, such as `@Nullable`, never counts.
+A method gets at most one label. Its own annotation comes first, then an inherited one, then an override.
 
-A method takes a callback annotation from a method it overrides, in your code or outside it, where its framework does the same:
+The label changes only the root kind. The method is still never hit, and it still joins the cluster of a never-hit caller. So look before you keep it: an `Object.toString` or `Runnable.run` that hasn't run for months can often go. For an `@EventListener`, check whether anything still publishes the event. A web handler that is never called also shows up as a never-called [endpoint](endpoints).
 
-- Most web, messaging and event annotations pass down from a superclass or an interface. A Spring controller that implements a generated `XxxApi` interface carrying `@GetMapping` gets the label `@GetMapping`.
-- `@Bean` passes down from a superclass method or an interface default method, not from an abstract interface method.
-- Scheduling, JMS listener, actuator operation, startup, lifecycle, injection, interceptor, JPA and WebSocket callbacks never pass down.
-- A method that carries any `jakarta.ws.rs` or `javax.ws.rs` annotation, on itself or a parameter, takes no JAX-RS annotation from a method it overrides.
+A class that never loaded gets no label, so check by hand whether a framework calls its methods.
 
-The label names the annotation as written on the method it came from.
+#### Which annotations count
 
-Temporal and Axon follow their own rules:
+The agent has a built-in list that covers Spring, Jakarta and `javax`, JAX-RS, Kafka, Rabbit and JMS listeners, Micronaut, Quarkus, Temporal, Axon, Guava's event bus and others. For anything else, such as an in-house dispatcher, name the annotations in [`callbackAnnotations`](configuration#callbackannotations). An annotation that is on neither list doesn't count, so a method that a framework calls by one reads `UNCALLED`.
 
-- A Temporal workflow annotation (`@WorkflowMethod`, `@SignalMethod`, `@QueryMethod`, `@UpdateMethod`, `@UpdateValidatorMethod`) counts from an interface method only. The agent labels the method that implements it, and an interface's own default method that carries one. It does not label a class method that carries one itself.
-- An interface annotated `@ActivityInterface` labels every method that implements a method of it or of its unannotated parent interfaces, and its own default methods, `@ActivityInterface`. The agent does not label a default method of an unannotated parent interface that nothing overrides, so if it never ran it reads `UNCALLED`.
-- `@TemporalOperation` counts on the method that carries it and never passes down.
-- A composed annotation that carries a Temporal annotation counts for nothing.
-- `@CommandHandler`, `@EventHandler`, `@QueryHandler` and any annotation you compose from them count, and pass down like the other event annotations. Axon's `@StartHandler`, `@ShutdownHandler`, `@EntityCreator` and `@EventCriteriaBuilder` count on the method that carries them and never pass down.
+A method can also inherit the annotation from a method it overrides, where the framework honours that:
 
-A method has at most one outside caller. Its own annotation wins, then one it inherits, then an override of an out-of-scope type.
+| Annotations | Inherited from |
+|---|---|
+| Web, messaging and event handlers: Spring, GraphQL, Kafka, Rabbit, JAX-RS, Micronaut, Guava, and Axon's message handlers | A superclass or an interface. JAX-RS is the exception when the overriding method, or one of its parameters, has a JAX-RS annotation of its own: then it inherits none |
+| `@Bean` | A superclass, or an interface's default method |
+| Scheduling, JMS, actuator operations, startup and lifecycle, injection, interceptors, JPA and WebSocket callbacks, and Axon's `@StartHandler`, `@ShutdownHandler`, `@EntityCreator` and `@EventCriteriaBuilder` | Never |
+| Annotations you name in `callbackAnnotations` | A superclass or an interface. They count on methods, never on parameters |
 
-The label changes only the root kind. The method stays never hit, and it still joins the cluster of any never-hit caller, so a never-hit `toString` reached only from dead code stays in that cluster. The static baseline's declared methods carry no outside caller.
+Temporal has rules of its own:
 
-Treat `CALLED_FROM_OUTSIDE_SCOPE` as a prompt to look. An override of `Object.toString` or `Runnable.run` that never ran in a long window is often removable. For an `@EventListener` that never fired, check whether anything still publishes the event. A never-called web handler also appears as a never-called [endpoint](endpoints).
+- `@WorkflowMethod`, `@SignalMethod`, `@QueryMethod`, `@UpdateMethod` and `@UpdateValidatorMethod` count when they are on an interface method, and label the method that implements it, or the interface method itself if it is a default method. On a class method they count for nothing.
+- `@ActivityInterface` labels every method that implements one from that interface or from a parent interface without the annotation. A default method of such a parent that nothing overrides gets no label, so it reads `UNCALLED` if it never ran.
+- `@TemporalOperation` counts only on the method that carries it.
+- An annotation you compose from a Temporal one counts for nothing.
 
 ## Before you delete
 
-A method that never ran can still change the program by being there. Check these cases first.
+A method that never runs can still matter by being there. Check for these first:
 
-- **Java serialisation.** A `Serializable` class with no explicit `serialVersionUID` gets one computed from its non-private members. Deleting a non-private method changes it, and data serialised before the deletion then fails to read with `InvalidClassException`.
-- **Frameworks that read metadata.** A framework can act on a method it never calls. While a lazy Spring `@Bean` method that nothing requests exists, Spring does not create a `@ConditionalOnMissingBean` bean of the same type. Deleting the method creates that bean.
-- **Reflection over members.** Code that lists `getDeclaredMethods()` or `getDeclaredFields()` and acts on the list sees one member fewer.
+- **Java serialisation.** If a `Serializable` class declares no `serialVersionUID`, Java computes one from its members. Deleting a non-private method changes it, and data serialised before then fails to read with `InvalidClassException`.
+- **Frameworks that read your methods without calling them.** For example, a lazy `@Bean` method that nothing asks for still stops Spring from creating a `@ConditionalOnMissingBean` of the same type. Delete the method and that other bean appears.
+- **Reflection.** Code that lists a class's methods or fields sees one fewer. A method that is called only by reflection has no caller in the graph, so it reads `UNCALLED` until it runs.
+
+## What a call edge is
+
+A call edge says that one method's bytecode refers to another method. The agent reads edges once, when a class loads, so they add nothing to the cost of a request. An edge means that the caller can reach the callee. Whether it did is what the hit counts say.
+
+These make an edge from the method that contains them:
+
+| Code | Edge to |
+|---|---|
+| A method call | The method called |
+| `new Foo()` | `Foo`'s constructor |
+| Any call to a method or constructor of another class, or a read or write of its static field | That class's static initialiser, as well as the method or constructor called |
+| A lambda or method reference | The lambda's body, or the method referred to |
+| Creating a [body class](#body-classes) | Every method that the class declares |
+
+Edges exist only between classes under your `includePackages`. What your code refers to outside them is recorded as [dependency references](dependencies#what-counts-as-a-reference), which clusters don't use.
+
+A virtual call names the type in your source, such as an interface. Otherlode and the testkit treat it as a call to every override they know of.
+
+Methods that a compiler generates only to forward a call, such as bridges, accessors and Kotlin's `$default` methods, don't appear. The caller gets an edge straight to the method they forward to.
+
+### Body classes
+
+A body class holds code for someone else to run: an anonymous class, a local class, a Kotlin object expression, a suspend lambda, or any other Kotlin lambda compiled to a class. The method that creates one counts as the caller of everything in it. That is how the body of a Ktor `handle { }` block is tied to the method that sets up the route.
+
+### Calls the graph can't see
+
+- **Calls by reflection**, or by a framework that finds your method by name.
+- **A framework that calls your class through an interface.** Your method has no caller in the graph, and [outside callers](#outside-callers) label it.
+- **Calls to a Kotlin inline function**, whose body the compiler copies into each caller.
 
 ## Reading a cluster in the testkit
 
-[`unreachedClusters()`](testkit-api) applies the same rules within one test JVM. It returns each cluster with its `root`, its `rootKind`, the methods it holds, and, for a `REACHED_FROM_HIT` or `CLASS_FINDING` root, the callers with hits in `reachedFrom`. The [testkit](testkit) guide covers setting it up.
+[`unreachedClusters()`](testkit-api) applies the same rules to one test JVM. Each cluster has its `root`, its `rootKind` and the methods it holds. For a `REACHED_FROM_HIT` or `CLASS_FINDING` root, `reachedFrom` has the callers that ran.
 
 ```kotlin
 val clusters = collector.unreachedClusters()
@@ -131,4 +129,6 @@ clusters
 	.forEach { println("${it.root.className}#${it.root.methodName}: ${it.membersTotal} methods") }
 ```
 
-A cluster in a test JVM means these tests never reach it. For production, use Otherlode's view across your instances.
+A method's outside caller is in `ProbeRef.outsideCaller`.
+
+A cluster here means that these tests never reach the code. Whether production does is a question for Otherlode, which sees all your instances.
