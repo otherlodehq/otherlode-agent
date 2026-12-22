@@ -16,7 +16,6 @@ import net.bytebuddy.agent.builder.ResettableClassFileTransformer
 import net.bytebuddy.description.method.MethodDescription
 import net.bytebuddy.description.type.TypeDescription
 import net.bytebuddy.dynamic.DynamicType
-import net.bytebuddy.dynamic.scaffold.MethodGraph
 import net.bytebuddy.matcher.ElementMatcher
 import net.bytebuddy.matcher.ElementMatchers.nameStartsWith
 import net.bytebuddy.utility.JavaModule
@@ -119,8 +118,7 @@ class EndpointInstrumentation(
 
         var builder: AgentBuilder =
             AgentBuilder
-                // The default compiler resolves every supertype, and another agent may add an interface with no class file.
-                .Default(ByteBuddy().with(MethodGraph.Compiler.ForDeclaredMethods.INSTANCE))
+                .Default(ByteBuddy().with(DeclaredMethodGraph))
                 .with(AgentBuilder.TypeStrategy.Default.DECORATE)
                 .with(AgentBuilder.InitializationStrategy.NoOp.INSTANCE)
                 .with(AgentBuilder.DescriptionStrategy.Default.POOL_ONLY)
@@ -182,7 +180,10 @@ class EndpointInstrumentation(
         for (hook in binder.recordedHooks()) {
             val wovenMethods =
                 typeDescription.declaredMethods.count { method: MethodDescription ->
-                    hook.methodMatcher.matches(method) && !method.isAbstract && !method.isNative
+                    hook.methodMatcher.matches(method) &&
+                        !method.isAbstract &&
+                        !method.isNative &&
+                        !(method.isSynthetic && method.isVirtual)
                 }
             if (wovenMethods > 0) continue
             val reason =

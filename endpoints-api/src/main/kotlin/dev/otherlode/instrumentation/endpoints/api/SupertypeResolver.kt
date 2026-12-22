@@ -27,6 +27,8 @@ open class SupertypeCache {
         definable.add(name)
     }
 
+    internal fun hasLoaded(name: String): Boolean = loaded.containsKey(name)
+
     /** Whether [name]'s type pool description can be used without a further check. The default is [isDefinable]. */
     open fun isKnown(name: String): Boolean = isDefinable(name)
 
@@ -142,7 +144,7 @@ class SupertypeResolver(
     private fun describe(supertype: Supertype): TypeDescription? {
         if (skipped(supertype.name)) return null
         val erased = supertype.erased
-        if (erased != null && (cache.isKnown(supertype.name) || isReadable(erased))) return erased
+        if (erased != null && ((cache.isKnown(supertype.name) && !cache.hasLoaded(supertype.name)) || isReadable(erased))) return erased
         val loaded = loadedClass(supertype.name) ?: throw UndefinableTypeException(supertype.name)
         return TypeDescription.ForLoadedType.of(loaded)
     }

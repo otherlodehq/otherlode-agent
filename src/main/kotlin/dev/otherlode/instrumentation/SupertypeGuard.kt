@@ -14,12 +14,12 @@ internal class SupertypeGuard(
         classLoader: ClassLoader?,
     ): String? {
         val locator = classFileCache.locatorFor(classLoader)
-        val seen = hashSetOf(type.name)
-        val supertypes = mutableListOf<String>()
-        type.superClass?.let { supertypes += it.asErasure().name }
-        type.interfaces.forEach { supertypes += it.asErasure().name }
-        return firstMissing(supertypes, locator, seen)
+        val supertypes = headerOf(type.name, locator) ?: receivedSupertypes(type)
+        return firstMissing(supertypes, locator, hashSetOf(type.name))
     }
+
+    private fun receivedSupertypes(type: TypeDescription): List<String> =
+        (listOfNotNull(type.superClass) + type.interfaces).map { it.asErasure().name }
 
     private fun firstMissing(
         names: List<String>,
