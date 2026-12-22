@@ -44,7 +44,7 @@ latest_collector_tag() {
   local names tag
   names=$(gh api "repos/$COLLECTOR_REPO/tags" --paginate --jq '.[].name') || die "cannot list the collector's tags through gh"
   tag=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$names" | sort -V | tail -n 1) || true
-  [ -n "$tag" ] || die "the collector has no v* tag: cut the collector's first release before the agent's"
+  [ -n "$tag" ] || die "the collector has no vX.Y.Z tag: cut the collector's first release before the agent's"
   gh api "repos/$COLLECTOR_REPO/releases/tags/$tag" --silent || die "cannot find a published GitHub release for the collector's $tag: finish that release first"
   echo "$tag"
 }
