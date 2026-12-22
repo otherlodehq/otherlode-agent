@@ -1,14 +1,17 @@
 # Soak applications
 
-This directory holds the two applications of the soak test, and this file lists the answers they
-plant in `../truth.json`. It is a Gradle build of its own. The agent's root build does not include it.
+This directory holds the two applications that the [soak test](../harness/README.md) runs for a week
+with the agent attached. Each one has unused code planted in it on purpose. This file lists what is
+planted and what Otherlode must say about it, and `../truth.json` holds the same answers for the checker.
+
+It is a Gradle build of its own. The agent's root build does not include it.
 
 The packages are `dev.soaktest.shop` and `dev.soaktest.events`. The agent never probes a class under
-`dev.otherlode`, so the include rules in `DESIGN.md` cannot select code in `dev.otherlode.soak.*`.
+`dev.otherlode`, so code in `dev.otherlode.soak.*` would never be counted.
 
 ## Build
 
-From the worktree root:
+From the repository root:
 
 ```sh
 ./gradlew -p soak/apps build
@@ -103,7 +106,7 @@ Version 2.0.0 removes the replay route and `ReplayEngine`, and adds the stats ro
 | commons-text | Unloaded. |
 | `ShutdownHook.close` and `ShutdownAudit.record` | Never hit until the first graceful stop, then live. `close` is a `@PreDestroy` method that sleeps 2 seconds and then calls `record`, which nothing else calls. `Startup` calls `ShutdownAudit.armed()`, so the class loads. |
 | `LegacyDigest` (2.0.0) | Never loaded. It refers to commons-codec's `Hex`. |
-| commons-codec (2.0.0) | Unreached, with `LegacyDigest` as its site: 2.0.0's `main` loads `Hex` by name, and no 1.0.0 jar refers to the jar. |
+| commons-codec (2.0.0) | Unreached, with `LegacyDigest` as its site: 2.0.0's `main` loads `Hex` by name, and nothing in 1.0.0 refers to commons-codec. |
 | guava | Used. |
 
 The Spring Boot jars in the fat jar also have a status. `../truth.json` lists them with
