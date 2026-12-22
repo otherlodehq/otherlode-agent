@@ -91,7 +91,7 @@ A URL-mapped handler always has the verb `*`. When Spring falls back to a root o
 
 ### Functional routes
 
-The agent reads your `RouterFunction` beans when Spring starts. It takes the verb and path from `method(...)`, `path(...)`, `and`, `or` and nested routes. It ignores every other predicate, and negated ones, so routes that differ only by those are one endpoint.
+The agent reads your `RouterFunction` beans when Spring starts. It takes the verb and path from `method(...)`, `path(...)`, `and`, `or` and nested routes. A nested route has the path Spring builds for it, so `GET("/x")` nested under `/v/*` is `/v/x`. It ignores every other predicate, and negated ones, so routes that differ only by those are one endpoint.
 
 A route whose path the agent can't work out isn't declared, so it can't read as never called. It is counted when a request arrives if a path predicate matched on the way to it, and not at all if there is none. The agent logs once, naming `spring-webmvc` or `spring-webflux`:
 
