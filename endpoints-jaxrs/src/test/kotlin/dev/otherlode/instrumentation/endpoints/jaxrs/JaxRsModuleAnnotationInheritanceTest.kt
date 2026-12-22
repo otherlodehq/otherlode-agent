@@ -5,9 +5,11 @@ import dev.otherlode.export.DisabledEndpointModuleKind
 import dev.otherlode.instrumentation.endpoints.api.AdviceBinder
 import dev.otherlode.registry.EndpointRegistry
 import dev.otherlode.registry.HandlerRef
+import jakarta.ws.rs.Encoded
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HttpMethod
 import jakarta.ws.rs.Path
+import jakarta.ws.rs.Produces
 import net.bytebuddy.ByteBuddy
 import net.bytebuddy.description.annotation.AnnotationDescription
 import net.bytebuddy.description.modifier.MethodManifestation
@@ -185,6 +187,61 @@ class JaxRsModuleAnnotationInheritanceTest {
     @Test
     fun `an interface of a superclass comes before the class's own`() {
         assertEquals(setOf("GET" to "/from-superclass"), declaredBy(SuperclassInterfaceResource::class.java, jerseyPresent = false))
+    }
+
+    @Test
+    fun `a method with the same parameter types comes before one whose type parameter is filled in`() {
+        assertEquals(setOf("GET" to "/exact"), declaredBy(ExactResource::class.java, jerseyPresent = true))
+    }
+
+    @Test
+    fun `an object in a default argument, whose type variable the class file does not declare, keeps its route`() {
+        val type = AnonymousFinders().finder<String>().javaClass
+        assertEquals(setOf("GET" to "/anonymous/found"), declaredBy(type, jerseyPresent = true))
+    }
+
+    @Test
+    fun `a generic supertype the type pool cannot resolve leaves the class's other routes declared`() {
+        val hidden = Finder::class.java.name
+        val loader = OverloadingResource::class.java.classLoader
+        val locator =
+            object : ClassFileLocator {
+                private val delegate = ClassFileLocator.ForClassLoader.of(loader)
+
+                override fun locate(name: String): ClassFileLocator.Resolution =
+                    if (name == hidden) ClassFileLocator.Resolution.Illegal(name) else delegate.locate(name)
+
+                override fun close() = delegate.close()
+            }
+        val described =
+            TypePool.Default
+                .of(locator)
+                .describe(HiddenFinderResource::class.java.name)
+                .resolve()
+        withRecordingResolver { calls ->
+            JaxRsModule(jerseyPresent = { true }).transform(
+                ByteBuddy().decorate(HiddenFinderResource::class.java),
+                described,
+                advice,
+                loader,
+            )
+
+            assertEquals(setOf("GET" to "/own"), calls.map { it.verb to it.template }.toSet())
+        }
+    }
+
+    @Test
+    fun `Produces on an override stops inheritance beside Jersey and not beside RESTEasy Reactive`() {
+        assertEquals(emptySet(), declaredBy(ProducingResource::class.java, jerseyPresent = true))
+        assertEquals(
+            setOf("GET" to "/parent"),
+            declaredBy(ProducingResource::class.java, jerseyPresent = false, loader = restEasyReactiveLoader()),
+        )
+    }
+
+    @Test
+    fun `Encoded on an override does not stop inheritance beside Jersey`() {
+        assertEquals(setOf("GET" to "/parent"), declaredBy(EncodedResource::class.java, jerseyPresent = true))
     }
 
     @Test
@@ -658,6 +715,64 @@ private class OverloadingResource : Finder<String> {
 @Path("/")
 private class PrimitiveResource : Finder<Long> {
     override fun find(id: Long): String = "$id"
+}
+
+private interface ExactOrFilledIn<T> {
+    @GET
+    @Path("/filled-in")
+    fun find(id: T): String
+
+    @GET
+    @Path("/exact")
+    fun find(id: String): String
+}
+
+@Path("/")
+private class ExactResource : ExactOrFilledIn<String> {
+    override fun find(id: String): String = id
+}
+
+@Path("/anonymous")
+private interface AnonymousFinder<T> {
+    @GET
+    @Path("/found")
+    fun find(id: T): String
+}
+
+private class AnonymousFinders {
+    fun <T> finder(
+        finder: AnonymousFinder<T> =
+            object : AnonymousFinder<T> {
+                override fun find(id: T): String = "$id"
+            },
+    ): AnonymousFinder<T> = finder
+}
+
+@Path("/")
+private class HiddenFinderResource : Finder<String> {
+    @GET
+    @Path("/own")
+    fun own(): String = "own"
+
+    override fun find(id: String): String = id
+}
+
+private interface ReadsFromParent {
+    @GET
+    @Path("/parent")
+    fun read(): String
+}
+
+@Path("/")
+private class ProducingResource : ReadsFromParent {
+    @Produces("text/plain")
+    override fun read(): String = "produced"
+}
+
+@Path("/")
+private class EncodedResource : ReadsFromParent {
+    @Encoded
+    override fun read(): String = "encoded"
 }
 
 private interface ReadsFromSuperclass {

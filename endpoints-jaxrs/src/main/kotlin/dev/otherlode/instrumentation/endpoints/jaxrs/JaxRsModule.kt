@@ -35,9 +35,9 @@ private const val JERSEY_MARKER_RESOURCE = "org/glassfish/jersey/server/model/Re
 private const val RESTEASY_REACTIVE_MARKER_RESOURCE = "org/jboss/resteasy/reactive/server/core/ResteasyReactiveRequestContext.class"
 private const val IGNORED_CLASS_PATH_LOG_LIMIT = 16
 
-private val NAMESPACES = listOf("javax.ws.rs", "jakarta.ws.rs")
+internal val NAMESPACES = listOf("javax.ws.rs", "jakarta.ws.rs")
 private val VERBS = listOf("GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS", "PATCH")
-private val PATH_NAMES = NAMESPACES.map { "$it.Path" }.toSet()
+internal val PATH_NAMES = NAMESPACES.map { "$it.Path" }.toSet()
 private val VERB_NAMES = NAMESPACES.flatMap { namespace -> VERBS.map { verb -> "$namespace.$verb" } }.toSet()
 private val HTTP_METHOD_NAMES = NAMESPACES.map { "$it.HttpMethod" }.toSet()
 
@@ -54,8 +54,9 @@ private val ELIGIBLE_METHOD: ElementMatcher.Junction<MethodDescription> =
  * module and no compile-time dependency on either.
  *
  * A method the concrete class declares with no JAX-RS annotation of its own inherits the
- * annotations of the method it overrides or implements, superclasses first. A class-level `@Path` on a supertype is
- * inherited only when Jersey or Quarkus REST (RESTEasy Reactive) is on the resource class's loader.
+ * annotations of the method it overrides or implements. Which annotations of its own stop that, and
+ * which overrides match, depend on whether Jersey or Quarkus REST (RESTEasy Reactive) is on the
+ * resource class's loader. A class-level `@Path` on a supertype is inherited only beside one of them.
  *
  * [jerseyPresent] and [restEasyReactivePresent] answer whether Jersey, or RESTEasy Reactive's
  * server classes, are on a resource class's loader.
@@ -125,11 +126,12 @@ class JaxRsModule
         ): DynamicType.Builder<*> {
             val resolver = SupertypeResolver(classLoader, supertypeCaches.cacheFor(classLoader), ::isSkippedSupertype)
             val classPath = resolveClassPath(typeDescription, classLoader, resolver) ?: return builder
-            val inherited = InheritedAnnotations(typeDescription, resolver, primitiveForTypeArgument = !jerseyPresent(classLoader))
+            val rules = inheritanceRules(classLoader)
+            val itself = Supertype(typeDescription, resolver, rules)
             val matched =
                 typeDescription.declaredMethods.filter(ELIGIBLE_METHOD).mapNotNull { method ->
-                    val source = if (hasOwnJaxRsAnnotation(method)) method else inherited.of(method) ?: method
-                    val verb = resolveVerb(source)
+                    val source = if (rules.stopsAt(method)) method else inheritedSource(method, itself) ?: method
+                    val verb = verbOf(source)
                     val methodPath = pathValue(source)
                     if (verb == null &&
                         methodPath == null
@@ -153,60 +155,45 @@ class JaxRsModule
             return builder.visit(wrapper)
         }
 
-        private inner class InheritedAnnotations(
-            private val type: TypeDescription,
-            private val resolver: SupertypeResolver,
-            private val primitiveForTypeArgument: Boolean,
-        ) {
-            fun of(method: MethodDescription.InDefinedShape): AnnotationSource? = above(Supertype(type), method)
-
-            private fun above(
-                current: Supertype,
-                method: MethodDescription.InDefinedShape,
-            ): AnnotationSource? =
-                resolver.superErasure(current.type)?.let { superclass ->
-                    val parent = current.above(superclass)
-                    annotatedIn(parent, method) ?: above(parent, method)
-                } ?: aboveInInterfaces(current, method)
-
-            private fun aboveInInterfaces(
-                current: Supertype,
-                method: MethodDescription.InDefinedShape,
-            ): AnnotationSource? {
-                val matches = mutableListOf<MethodDescription.InDefinedShape>()
-                val seen = hashSetOf<String>()
-
-                fun walk(from: Supertype) {
-                    for (erasure in resolver.interfaceErasures(from.type)) {
-                        if (!seen.add(erasure.name)) continue
-                        val iface = from.above(erasure)
-                        annotatedIn(iface, method)?.let { matches += it }
-                        walk(iface)
-                    }
-                }
-                walk(current)
-
-                val first = matches.firstOrNull() ?: return null
-                val conflicting = matches.drop(1).any { !sameVerbAndPath(first, it) }
-                if (conflicting && interfaceConflictWarned.compareAndSet(false, true)) {
-                    log.log(
-                        Level.WARNING,
-                        "otherlode: jaxrs: ${type.name}#${method.internalName} inherits conflicting JAX-RS annotations " +
-                            "from more than one interface, using ${first.declaringType.name}",
-                    )
-                }
-                return first
+        private fun inheritanceRules(classLoader: ClassLoader?): InheritanceRules =
+            when {
+                jerseyPresent(classLoader) -> InheritanceRules.JERSEY
+                restEasyReactivePresent(classLoader) -> InheritanceRules.QUARKUS_REST
+                else -> InheritanceRules.SPECIFICATION
             }
 
-            private fun annotatedIn(
-                supertype: Supertype,
-                method: MethodDescription.InDefinedShape,
-            ): MethodDescription.InDefinedShape? =
-                runCatching {
-                    supertype.type.declaredMethods.firstOrNull {
-                        hasOwnJaxRsAnnotation(it) && supertype.isOverridden(it, method, primitiveForTypeArgument)
-                    }
-                }.getOrNull()
+        private fun inheritedSource(
+            method: MethodDescription.InDefinedShape,
+            type: Supertype,
+        ): AnnotationSource? =
+            type.superclass?.let { it.overriddenBy(method) ?: inheritedSource(method, it) } ?: interfaceSource(method, type)
+
+        private fun interfaceSource(
+            method: MethodDescription.InDefinedShape,
+            type: Supertype,
+        ): AnnotationSource? {
+            val matches = mutableListOf<MethodDescription.InDefinedShape>()
+            val seen = hashSetOf<String>()
+
+            fun walk(from: Supertype) {
+                for (iface in from.interfaces) {
+                    if (!seen.add(iface.name)) continue
+                    val overridden = iface.overriddenBy(method)
+                    if (overridden != null) matches += overridden else walk(iface)
+                }
+            }
+            walk(type)
+
+            val first = matches.firstOrNull() ?: return null
+            val conflicting = matches.drop(1).any { !sameVerbAndPath(first, it) }
+            if (conflicting && interfaceConflictWarned.compareAndSet(false, true)) {
+                log.log(
+                    Level.WARNING,
+                    "otherlode: jaxrs: ${method.declaringType.typeName}#${method.internalName} inherits conflicting JAX-RS annotations " +
+                        "from more than one interface, using ${first.declaringType.typeName}",
+                )
+            }
+            return first
         }
 
         private fun resolveClassPath(
@@ -259,19 +246,6 @@ class JaxRsModule
             return null
         }
 
-        private fun resolveVerb(source: AnnotationSource): String? {
-            for (annotation in source.declaredAnnotations) {
-                val annotationType = annotation.annotationType
-                if (annotationType.name in VERB_NAMES) return annotationType.name.substringAfterLast('.')
-                val metaAnnotation = annotationType.declaredAnnotations.firstOrNull { it.annotationType.name in HTTP_METHOD_NAMES }
-                if (metaAnnotation != null) {
-                    val value = metaAnnotation.getValue("value").resolve(String::class.java)
-                    if (!value.isNullOrBlank()) return value.uppercase()
-                }
-            }
-            return null
-        }
-
         private fun pathValue(source: AnnotationSource): String? {
             val annotation = source.declaredAnnotations.firstOrNull { it.annotationType.name in PATH_NAMES } ?: return null
             return annotation.getValue("value").resolve(String::class.java)
@@ -280,8 +254,21 @@ class JaxRsModule
         private fun sameVerbAndPath(
             a: AnnotationSource,
             b: AnnotationSource,
-        ): Boolean = resolveVerb(a) == resolveVerb(b) && pathValue(a) == pathValue(b)
+        ): Boolean = verbOf(a) == verbOf(b) && pathValue(a) == pathValue(b)
     }
+
+internal fun verbOf(source: AnnotationSource): String? {
+    for (annotation in source.declaredAnnotations) {
+        val annotationType = annotation.annotationType
+        if (annotationType.name in VERB_NAMES) return annotationType.name.substringAfterLast('.')
+        val metaAnnotation = annotationType.declaredAnnotations.firstOrNull { it.annotationType.name in HTTP_METHOD_NAMES }
+        if (metaAnnotation != null) {
+            val value = metaAnnotation.getValue("value").resolve(String::class.java)
+            if (!value.isNullOrBlank()) return value.uppercase()
+        }
+    }
+    return null
+}
 
 private fun combineTemplate(
     classPath: String,
@@ -290,11 +277,6 @@ private fun combineTemplate(
     val segments = listOfNotNull(classPath, methodPath).map { it.trim('/') }.filter { it.isNotEmpty() }
     return if (segments.isEmpty()) "/" else segments.joinToString("/", prefix = "/")
 }
-
-private fun hasOwnJaxRsAnnotation(source: AnnotationSource): Boolean =
-    source.declaredAnnotations.any { annotation ->
-        NAMESPACES.any { namespace -> annotation.annotationType.name.startsWith("$namespace.") }
-    }
 
 private fun declaresOwnPathOrVerb(type: TypeDescription): Boolean =
     pathAnnotated(type) || type.declaredMethods.any { pathAnnotated(it) || verbAnnotated(it) }

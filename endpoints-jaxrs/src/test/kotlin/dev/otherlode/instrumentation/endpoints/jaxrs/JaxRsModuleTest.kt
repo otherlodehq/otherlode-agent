@@ -4,6 +4,7 @@ import com.example.jaxrs.fixture.ApiOrdersResource
 import com.example.jaxrs.fixture.CatalogueResource
 import com.example.jaxrs.fixture.OrdersResource
 import com.example.jaxrs.fixture.ReportsResource
+import com.example.jaxrs.fixture.ShelfResource
 import dev.otherlode.export.EndpointDiscoverySource
 import dev.otherlode.export.ResourceAttributes
 import org.glassfish.jersey.jdkhttp.JdkHttpServerFactory
@@ -19,6 +20,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 private val CATALOGUE_REQUESTS = listOf("count", "item/7", "named/seven", "latest", "page/3")
+private val SHELF_REQUESTS_JERSEY_REFUSES = listOf("guarded/7", "array", "list", "annotated/7")
 
 class JaxRsModuleTest {
     @Test
@@ -32,6 +34,7 @@ class JaxRsModuleTest {
                 ApiOrdersResource::class.java,
                 ReportsResource::class.java,
                 CatalogueResource::class.java,
+                ShelfResource::class.java,
             )
         val server = JdkHttpServerFactory.createHttpServer(URI.create("http://localhost:0/"), resourceConfig)
 
@@ -48,6 +51,7 @@ class JaxRsModuleTest {
             get(client, port, "/reports/summary")
             get(client, port, "/reports/archive")
             val catalogueStatuses = CATALOGUE_REQUESTS.associateWith { status(client, port, "/catalogue/$it") }
+            val unservedStatuses = SHELF_REQUESTS_JERSEY_REFUSES.associateWith { status(client, port, "/shelf/$it") }
             val brokenStatus = status(client, port, "/reports/broken")
             val auditStatus = status(client, port, "/api/orders/7/audit")
 
@@ -55,6 +59,7 @@ class JaxRsModuleTest {
 
             assertEquals(500, brokenStatus)
             assertEquals(CATALOGUE_REQUESTS.associateWith { 200 } + ("page/3" to 404), catalogueStatuses)
+            assertEquals(SHELF_REQUESTS_JERSEY_REFUSES.associateWith { 404 }, unservedStatuses)
 
             val endpoints = endpointRegistry.endpoints()
             val byIdentity = endpoints.associateBy { "${it.verb} ${it.routeTemplate}" }
@@ -76,6 +81,7 @@ class JaxRsModuleTest {
                     "GET /catalogue/item/{id}",
                     "GET /catalogue/named/{name}",
                     "GET /catalogue/latest",
+                    "GET /shelf/open",
                 ),
                 byIdentity.keys,
             )

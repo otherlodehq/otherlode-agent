@@ -1,5 +1,6 @@
 package dev.otherlode.instrumentation.endpoints.jaxrs
 
+import dev.otherlode.instrumentation.endpoints.api.SupertypeResolver
 import net.bytebuddy.description.method.MethodDescription
 import net.bytebuddy.description.type.TypeDescription
 import net.bytebuddy.pool.TypePool
@@ -17,37 +18,68 @@ private val WRAPPERS =
     )
 
 internal class Supertype(
-    val type: TypeDescription,
+    private val type: TypeDescription,
+    private val resolver: SupertypeResolver,
+    private val rules: InheritanceRules,
     private val typeArguments: Map<String, String> = emptyMap(),
 ) {
-    fun above(supertype: TypeDescription): Supertype {
+    val name: String get() = type.name
+
+    val superclass: Supertype? by lazy(LazyThreadSafetyMode.NONE) { resolver.superErasure(type)?.let(::above) }
+
+    val interfaces: List<Supertype> by lazy(LazyThreadSafetyMode.NONE) { resolver.interfaceErasures(type).map(::above) }
+
+    private val inheritable: Map<String, List<MethodDescription.InDefinedShape>> by lazy(LazyThreadSafetyMode.NONE) {
+        type.declaredMethods.filter { it.isPublic && rules.stopsAt(it) }.groupBy { it.internalName }
+    }
+
+    fun overriddenBy(method: MethodDescription.InDefinedShape): MethodDescription.InDefinedShape? =
+        runCatching {
+            val candidates = inheritable[method.internalName].orEmpty()
+            candidates.firstOrNull { parameters(it) == parameters(method) } ?: candidates.firstOrNull { isOverridden(it, method) }
+        }.getOrNull()
+
+    private fun above(supertype: TypeDescription): Supertype =
+        Supertype(
+            supertype,
+            resolver,
+            rules,
+            try {
+                argumentsOf(supertype)
+            } catch (_: Exception) {
+                emptyMap()
+            } catch (_: LinkageError) {
+                emptyMap()
+            },
+        )
+
+    private fun argumentsOf(supertype: TypeDescription): Map<String, String> {
         val written =
             parameterized(supertype.name) { type.superClass }
                 ?: type.interfaces.let { all -> all.indices.firstNotNullOfOrNull { parameterized(supertype.name) { all[it] } } }
-                ?: return Supertype(supertype)
+                ?: return emptyMap()
         val arguments = written.typeArguments.map { erased(it, typeArguments) }
-        return Supertype(
-            supertype,
-            supertype.typeVariables
-                .map { it.symbol }
-                .zip(arguments)
-                .toMap(),
-        )
+        return supertype.typeVariables
+            .map { it.symbol }
+            .zip(arguments)
+            .toMap()
     }
 
-    fun isOverridden(
+    private fun isOverridden(
         candidate: MethodDescription.InDefinedShape,
         overrider: MethodDescription.InDefinedShape,
-        primitiveForTypeArgument: Boolean,
     ): Boolean {
-        if (candidate.internalName != overrider.internalName) return false
-        if (parameters(candidate) == parameters(overrider)) return true
         if (candidate.parameters.size != overrider.parameters.size) return false
         val inScope = typeArguments - candidate.typeVariables.map { it.symbol }.toSet()
         return candidate.parameters.zip(overrider.parameters).all { (inherited, own) ->
             val expected = erased(inherited.type, inScope)
             val actual = own.type.asErasure().descriptor
-            expected == actual || (primitiveForTypeArgument && inherited.type.sort.isTypeVariable && expected == WRAPPERS[actual])
+            val filledIn = inherited.type.sort.isTypeVariable
+            when (rules) {
+                InheritanceRules.JERSEY ->
+                    expected == actual && (filledIn || (inherited.type.sort.isNonGeneric && own.type.sort.isNonGeneric))
+                else -> expected == actual || (filledIn && expected == WRAPPERS[actual])
+            }
         }
     }
 
