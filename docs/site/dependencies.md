@@ -1,244 +1,186 @@
 ---
 title: Dependencies
-description: How the agent reports which of your service's libraries are unloaded, unreferenced, or unreached without putting a probe in library code.
+description: How the agent works out which libraries your code uses, what each status means and what it doesn't prove, and how the agent identifies a jar.
 order: 60
 ---
 
-The agent reports on libraries without instrumenting them. It sends three observations: which jars are on the classpath, how many of each jar's classes the JVM loaded, and which library classes your own code names. Otherlode, and the testkit in a test, turn those into a status for each dependency. A status is an observation that tells you where to look. None of them says a library can be removed.
+The agent can tell you which of your service's libraries look unused, without adding a probe to any of them. It reports which jars are on the classpath, how many of each jar's classes the JVM loaded, and which library classes your own code refers to. Otherlode turns that into a status for each library, and so does [the testkit](testkit) inside a test.
 
-## What counts as a dependency
-
-A dependency is one jar on the classpath that is not your own code. These jars are not dependencies:
-
-- A jar that holds any class your [include rules](configuration) admit. It is your own code, even when it also bundles other libraries. When such a jar also holds classes outside your include rules, the agent logs one `INFO` line naming the jar and the count of those classes.
-- A classpath directory, and `BOOT-INF/classes` or `WEB-INF/classes` inside a fat jar.
-- A jar on the classpath whose manifest has `Premain-Class` or `Launcher-Agent-Class`, such as the Otherlode agent, an OpenTelemetry agent or a profiler. The agent also skips the jar it was loaded from, and any jar that holds a class in its own package. The agent judges a jar nested inside a fat jar, or one an unpacked Spring Boot application's own class loader reads (its library folders, its classpath index, and the jars their `Class-Path` names), by the include rules alone. So a library such as `byte-buddy-agent` that carries `Premain-Class` stays a dependency there.
-- A Spring Boot fat jar or executable WAR itself. Its manifest has `Spring-Boot-Classpath-Index` or `Spring-Boot-Lib`. The jars nested inside it are the dependencies.
-
-So a service shipped as one shaded jar that holds your code reports no dependencies.
-
-### Identity
-
-The agent identifies a jar by `groupId:artifactId`, in this order:
-
-1. Each `META-INF/maven/<group>/<artifact>/pom.properties` that has an `artifactId`. The version comes from the same file.
-2. The file name, when no `pom.properties` names an artifact. It is the name of the file at the path the agent reads, which for a `java.class.path` entry is the file its symbolic links point to. The agent strips a `.jar` or `.zip` extension, then splits at the first `-` after which the rest looks like a version: digits with a dot, or digits followed by `-SNAPSHOT`, then any qualifiers. `guava-33.0.0-jre.jar` is `guava` at `33.0.0-jre`. A bare number is not a version, so `endpoints-ktor-2.jar` is all artifact name. A file-name identity has an empty group, and the jar's manifest `Implementation-Version` fills in a version the file name lacks.
-
-The agent never uses the manifest's `Implementation-Title`. The version is not part of the identity, so an upgrade does not make a dependency look new.
-
-A jar with several `pom.properties` files, as a shaded jar has, is one dependency that carries every identity. Two jars with the same set of identities, or one jar loaded by two class loaders, are also one dependency. The first one found keeps its location and class count.
-
-### Location
-
-Each dependency carries a location for display:
-
-- For an entry of `java.class.path`, the entry's real path, with every symbolic link in it followed.
-- For a jar a manifest `Class-Path` names, the path the manifest gives, resolved against the folder of the jar that names it.
-- For a jar in an unpacked Spring Boot application, its path under the application's folder.
-- For a nested jar, the entry path, such as `BOOT-INF/lib/jackson-databind-2.17.0.jar`.
-- For any other jar on disk, such as one discovered at load, its absolute path.
-
-A jar reached at two paths shows the first one in search order. The agent writes a leading home folder (the `user.home` system property) as `~`, so a jar in the Maven cache shows as `~/.m2/repository/...` and the path does not name the person running the agent. Only a whole leading folder matches: `/home/al` does not rewrite `/home/alice/x.jar`. A home folder at `/` or at the root of a drive, such as `C:\`, rewrites no path. When the path to the home folder goes through a symbolic link, the agent also writes `~` for a path under the home folder's real path, with every link followed.
-
-## Where the agent looks
-
-The agent lists the startup classpath once per process, off the application's main thread. The first flush or the [static baseline](classes#never-loaded) scan starts the listing, whichever comes first.
-
-| Source | What the agent reads |
-|---|---|
-| `java.class.path` | Each entry, read through its real path. The agent reads a file as a jar, whatever its extension. A directory is not a dependency itself. |
-| Manifest `Class-Path` | Each `file:` entry a jar names, searched right after the jar that names it. An entry ending in `/` is a directory, never a dependency. The agent skips a jar whose `Class-Path` has a token that is not a valid URL, and logs a warning. On Java 17 it keeps such a jar, and logs no warning, when the jar also holds `META-INF/INDEX.LIST`. Either way, it reads none of the jars that `Class-Path` names. |
-| Unpacked Spring Boot application on the classpath | Every file under `BOOT-INF/lib/`, or `WEB-INF/lib/` and `WEB-INF/lib-provided/`, plus every jar its classpath index names. Each is a dependency unless it holds your own classes, even a jar whose manifest names an agent. The agent searches them after every `java.class.path` entry. |
-| Spring Boot executable jar | Every file under `BOOT-INF/lib/`, each read from its own central directory inside the fat jar, with nothing extracted to disk. |
-| Executable WAR | Every file under `WEB-INF/lib/` and `WEB-INF/lib-provided/`. |
-
-The agent reads Spring Boot's classpath index only for an unpacked application. For a packaged jar it lists every file under the library folders, whatever the index says.
-
-The agent skips a jar it cannot read, logs one `WARNING`, and continues the listing. If the whole listing fails, the agent logs `the startup dependency listing failed; no dependencies will be reported` as a `WARNING`. It reports no dependencies from that instance and never sets the "dependencies listed" flag.
-
-### Dependencies discovered at load
-
-Some jars are on no startup list. An application server can open a WAR's `WEB-INF/lib` after the agent starts, Spring Boot can unpack a library to the temporary directory, and a plugin loader can open a jar at runtime. When the agent counts loaded classes, it reads and judges each unknown jar with the same rules as the listing, and registers a new dependency with the discovery source `load`.
-
-A jar discovered at load can never read as unloaded, because a class from it already loaded. A jar that is on no listing and never loads a class stays invisible.
-
-## Reading your application's SBOM
-
-The agent reads your application's software bill of materials (SBOM) once per run, with the startup listing. An SBOM names each library your build resolved and which library depends on which. The agent sends it, so Otherlode can show which dependency of yours brings a jar in. [The read API](/docs/server/api#get-servicesservicedependencies) shows what Otherlode makes of it.
-
-The SBOM never changes a dependency's identity. A jar keeps the identity above whether or not its run had an SBOM. The dependency carries the `bom-ref` of the component it matched, and the report holds that component's group, name, version and scope.
-
-### Where the agent finds the SBOM
-
-The agent reads the first SBOM it finds, in this order, and does not fall back to a later place when an earlier one fails to read.
-
-1. The file that [`sbomPath`](configuration#sbompath) names.
-2. The jar entry that `Sbom-Location` names in the manifest of your Spring Boot jar, executable WAR or unpacked application, when its `Sbom-Format` is `CycloneDX`.
-3. `META-INF/sbom/application.cdx.json` in that jar or unpacked application.
-
-Spring Boot 3.3 and later writes the file at the third place, and names it in the manifest, when your build applies the CycloneDX plugin. Set `sbomPath` for an application that ships its SBOM outside its jar.
-
-The agent reads CycloneDX JSON only. It reads the document's `bomFormat` and the root component's `bom-ref`. From each component it reads the `bom-ref`, `group`, `name`, `version`, `scope`, SHA-1 hash and the classifier in its package URL. It also reads each `dependsOn` edge, and drops every other field as it reads.
-
-### What the report says
-
-The report of a run has one of three states.
-
-| State | Meaning |
-|---|---|
-| Found | The agent found the SBOM and read it. The report holds its location, the root component, every component and every dependency edge. |
-| Not found | No SBOM exists at any place above. Every dependency of the run then carries no match. |
-| Unreadable | The agent found an SBOM and could not read it. The report carries the reason, and the agent logs `otherlode: the SBOM at <location> is unreadable: <reason>` as a `WARNING`. A file that `sbomPath` names and the agent cannot open reads unreadable, and the agent does not look at the other places. |
-
-A file reads unreadable when it:
-
-- is not valid JSON, is larger than 16 MiB or nests deeper than 64 levels
-- has a `bomFormat` other than `CycloneDX`, or a component with no `name`
-- gives a component a `scope` that is not `required`, `optional` or `excluded`
-- gives two components the same `bom-ref`
-- would make a report of more than 50,000 elements, or more than 4 MiB encoded. An element is the root, each component, each entry of `dependencies` and each name under a `dependsOn`.
-- holds more than 300,000 of the values the agent reads
-- names an entry through `Sbom-Location` that the jar does not hold, or one outside the unpacked application
-
-A component with no `bom-ref` gets one from the agent, `otherlode:component:` and its position in the file.
-
-### How a jar matches a component
-
-When the report is found, the agent matches each dependency it lists, nested jars included, with the SBOM's components.
-
-1. **By SHA-1.** The agent hashes the jar. It matches the components whose SHA-1 equals the jar's. A hash is proof of the bytes, so it matches a snapshot whose file name carries a timestamp.
-2. **By file name.** When no component carries the jar's SHA-1, the agent compares the jar's file name with the components that carry no SHA-1. A component answers to `name-version.jar`, the same with `-classifier` from its package URL, and each of those with `group-` in front. A component with a classifier answers only to the names with its classifier. A jar with a `pom.properties` must also agree with the component on group and artifact.
-
-Each dependency then carries one of these matches.
-
-| Match | Meaning |
-|---|---|
-| `matched` | Exactly one component fits. The dependency carries that component's `bom-ref`. |
-| `not-listed` | No component fits. |
-| `ambiguous` | The agent cannot single out one component. More than one fits, or the agent could not read the jar's hash while the SBOM gives hashes. |
-
-A report that is not found or unreadable leaves every dependency with no match. The agent does not hash a jar then.
-
-`spring-boot-jarmode-tools` reads not listed. Spring Boot's build adds it to the jar after it writes the SBOM.
+A status tells you where to look. None of them says that a library is safe to remove. An unreferenced library is often one that another library needs, or one found through a service lookup, such as a JDBC driver or a logging backend. The agent can't see your build file, so it doesn't know which dependencies are direct. An [SBOM](#reading-your-applications-sbom) fills that gap.
 
 ## Statuses
 
-The testkit derives one status per dependency from the instances it heard from. It checks the statuses in the order below, and the first condition that holds decides.
+These are the statuses in the testkit, and the first that applies wins. Otherlode uses the same ones and adds a few that claim nothing. [Unused dependencies](/docs/server/findings#unused-dependencies) has its rules.
 
-| Status | Meaning |
-|---|---|
-| Resources only | Every instance's listing counted no class in the jar, and no instance loaded a class from it, as with native libraries, web assets, or message bundles. |
-| Unloaded | Some instance listed the jar from its startup classpath, and no instance loaded a class from it. |
-| Loaded | A class loaded, and the testkit claims nothing further, because no instance that lists the jar records references. |
-| Used | Your code holds a live reference to the jar. |
-| Failed to load | No live reference, and your code references the jar from a class that a complete baseline declares and that failed to load. |
-| Failed to initialise | No live reference, no reference from a class that failed to load, and your code references the jar from a class that failed to initialise. |
-| Without evidence | No live reference, and the jar is referenced from a method with no hits whose class gives no evidence: in every instance that has a probe of the method, its static initialiser failed or is still running. A method of a skipped class gives none either. Its zero counts prove nothing. |
-| No live reference | The jar has no live reference, and some instance that lists it sent no complete baseline, or a complete baseline that does not say it recorded the references of classes with nothing to probe, such as one from an agent that predates them or one sent while the dependency listing failed or timed out. The testkit cannot tell unreferenced from unreached. |
-| Unreferenced | A class from the jar loaded, and nothing in your code references the jar. |
-| Unreached | Your code references the jar, but only from methods that were never hit or classes that never loaded. |
+| Status | In the testkit | What it means |
+|---|---|---|
+| Resources only | `RESOURCES_ONLY` | The jar holds no classes, like a native library or a jar of web assets, so nothing can be said about its use. |
+| Unloaded | `UNLOADED` | The jar was on the startup classpath, and no instance loaded a class from it. |
+| Loaded | `LOADED` | A class loaded from it, and nothing more can be said, because no instance that lists it records references. |
+| Used | `USED` | Your code has a [live reference](#live-references) to it. |
+| Failed to load | `FAILED_TO_LOAD` | It has no live reference, and a class of yours that [failed to load](classes#failed-to-load) refers to it. The class may have failed because of this very jar, so review it. |
+| Failed to initialise | `FAILED_TO_INITIALIZE` | It has no live reference, and a class of yours that [failed to initialise](classes#failed-to-initialise) refers to it. Review it. |
+| Without evidence | `WITHOUT_EVIDENCE` | It has no live reference, and one comes from a method whose zero count proves nothing: its class was skipped, or in every instance that has the method its static initialiser failed or is still running. |
+| No live reference | `NO_LIVE_REFERENCE` | It is either unreferenced or unreached. The agent can't tell which without a complete static baseline. |
+| Unreferenced | `UNREFERENCED` | A class loaded from it, and nothing in your code refers to it. |
+| Unreached | `UNREACHED` | Your code refers to it, but only from methods that never ran or classes that never loaded. |
 
-Otherlode reports these statuses too, and two more that claim nothing: stale and counts behind. [Unused dependencies](/docs/server/findings#unused-dependencies) has Otherlode's rules.
+**Unreferenced**, **unreached** and **failed to load** need the static baseline, because a class that never loaded may hold the only reference. For the first two, every instance that lists the dependency has to send a complete one, so set [`staticBaselineEnabled=true`](classes#enable-the-baseline) everywhere. A baseline that was sent while the dependency listing had failed or timed out doesn't count, and nor does one from an agent too old to record the references of classes with nothing to probe.
 
-The agent does not start without `includePackages`, so every running agent records references. A dependency reads loaded only when no instance that lists it sent references.
-
-Unreferenced is often a library that another library needs, or one reached only through a service lookup, such as a JDBC driver or a logging backend. Read the status next to the loaded-class count. Direct and transitive dependencies look the same, because the build file is not visible at run time.
-
-### Counting loads
-
-On every flush the agent counts the distinct classes loaded from each dependency. It matches a class to its jar by the jar's identity, not by the string form of the code-source URL. The count never falls, even if a class unloads. The agent also stamps when a dependency's count first rose above zero, with the precision of one flush.
-
-The agent skips arrays, primitives, hidden classes such as lambda classes, and classes with no code source.
+Every Kotlin class carries an annotation from kotlin-stdlib, so kotlin-stdlib always reads as used in a Kotlin service.
 
 ### What counts as a reference
 
-A reference is any mention of a class in your bytecode that the running JVM can need:
+A reference is a mention of a library class in your bytecode that the running JVM can need:
 
-- a call, a field access, or a construction
-- a cast, an `instanceof` test, or a catch type
+- a call, a field access or a construction
+- a cast, an `instanceof` test or a catch type
 - a class literal
-- a type in a method or field descriptor, or in a generic signature
-- a supertype
-- a runtime-visible annotation on a class, method, field, or parameter, including the types its values name
+- a type in the signature of a method or field, generic types included
+- a superclass or interface
+- an annotation that is visible at run time, and the types that its values name
 
-A dependency your code uses only through an annotation such as `@JsonProperty`, or only as a base class, still counts as referenced. A class with nothing to probe, such as a Spring Data repository interface that extends a library type, holds its references at class level like any other class.
+So a library that you use only through an annotation such as `@JsonProperty`, or only as a base class, counts as referenced. So does one that only an interface with no code extends, such as a Spring Data repository.
 
-These do not count:
+These don't count:
 
-- A class-retention annotation, since the JVM never resolves its type. So the `@NotNull` and `@Nullable` from `org.jetbrains:annotations` that kotlinc adds do not make that jar used.
-- A reference to a JDK class, or to any class in a `java` package that nothing provides.
-- A reference to a class that sits in a classpath directory. It is your own code.
-- A reference to a class inside your include rules.
+- An annotation that isn't kept at run time, such as `@NotNull` from `org.jetbrains:annotations`, which the Kotlin compiler adds.
+- A reference to a JDK class, or to your own code: a class in your include rules, or in a classpath directory.
+- A reference in an [inline method](methods-and-branches#inline-functions), since its callers hold copies of the body.
 
-The agent records references per method, and per class for references outside any method it probes, such as the class header and its fields. It attributes a reference in a generated forwarder to the method that calls the forwarder. A lambda body or a body class keeps its own references. The agent finds where a referenced class lives by asking the referencing class's own loader for the class file as a resource, which reads the file and never loads the class.
+The agent finds the jar that holds a referenced class by asking your class's own loader for the class file. That never loads the class.
 
 ### Live references
 
-A reference is live when either holds:
+One live reference is enough for a dependency to read as used. A reference is live when either of these holds:
 
-- A method with hits holds it. The hit can come from any instance, including one that records no references, and it counts even when the instance whose baseline holds the reference never loaded the class.
-- A class holds it at class level (an annotation, a supertype, a field type), that class loaded in any instance, and it did not fail to initialise. A class loaded when an instance reported it as probed, skipped, unreported or with nothing to probe, so a skipped class's class-level reference is live.
+- It is in a method that ran, in any instance.
+- It is on the class itself, as with an annotation, a superclass or a field's type, and some instance loaded the class without it failing to initialise.
 
-An inline method's own references never count, because its callers carry copies of the body. Read [methods and branches](methods-and-branches) for inline methods.
-
-A reference from a method that was never hit, or from a class that never loaded, is not live. A reference in a class that never loaded is visible only through the static baseline.
-
-A skipped copy of a class has no probes, so its methods count no hits. A reference from a method of a class that any instance skipped is live only when another instance hit that method, and otherwise reads as without evidence.
-
-The testkit reads references from each instance's latest complete baseline scan. Chunks of a scan that has not finished add none, and neither does an older scan the same instance replaced.
+If any instance [skipped](classes#skipped-classes) a class, its class-level references are still live, since the class loaded. A reference in one of its methods is live only if another instance counted a hit on that method.
 
 ### Absent references
 
-A reference to a class no loader can find is an absent reference. Typical causes are code guarded by a check for an optional library, or a loader that throws when asked for the class. The agent reports it with every site that holds it and maps it to no dependency.
+An absent reference is one to a class that no class loader could find. The usual cause is code that checks for an optional library before it uses it. The agent reports each one with the places that refer to it, and ties it to no dependency.
 
-### What each status needs
+## What counts as a dependency
 
-| Status | Needs |
+A dependency is a jar on the classpath that isn't your own code. These jars don't count:
+
+- **A jar that holds any class in your [include rules](configuration)**, even if it bundles libraries too. A service shipped as one shaded jar therefore reports no dependencies. If such a jar also holds other classes, the agent logs one INFO line:
+
+  ```text
+  otherlode: /opt/shop/shop-all.jar holds classes under the include rules, so it is treated as the adopter's own; its 212 classes outside the include rules are not reported as a dependency
+  ```
+
+- **A Spring Boot jar or executable WAR.** The jars nested inside it are the dependencies.
+- **A Java agent**: a jar on the classpath with `Premain-Class` or `Launcher-Agent-Class` in its manifest, such as a profiler, and the Otherlode agent itself. A library that happens to have one, such as `byte-buddy-agent`, still counts when it is among your Spring Boot application's libraries.
+
+A directory on the classpath is never a dependency either.
+
+### Where the agent looks
+
+The agent reads the startup classpath once, in the background:
+
+| Source | What it lists |
 |---|---|
-| Resources only, unloaded, loaded | The startup listing and the loaded-class counts. |
-| Used, failed to initialise, no live reference | The recorded references, which every running agent sends. |
-| Failed to load | A complete static baseline from an instance whose scan declares the class that failed to load. |
-| Unreferenced, unreached | A complete [static baseline](classes#enable-the-baseline) from every instance that lists the dependency. Set `staticBaselineEnabled=true` to send it. |
+| `java.class.path` | Every file, whatever its extension. |
+| A manifest's `Class-Path` | Every jar that it names. |
+| A Spring Boot jar or executable WAR | Every file under `BOOT-INF/lib/`, or `WEB-INF/lib/` and `WEB-INF/lib-provided/`, read in place. |
+| An unpacked Spring Boot application | The same folders, and every jar that its classpath index names. |
 
-Without a complete baseline, the testkit cannot see a reference held in a class that never loaded, so a dependency that is unreached would read as unreferenced. The status is "no live reference" instead, which is true either way. An instance has a complete baseline once every chunk of one of its scans has arrived. A later scan that is still arriving does not undo it. A complete baseline from an agent that predates the references of classes with nothing to probe, or one sent while the dependency listing failed or timed out, does not say it recorded them. It counts as no complete baseline here.
+If it can't read a jar, it logs a WARNING and goes on without it. That includes a jar whose `Class-Path` isn't valid.
 
-Failed to load asks for review and claims no removal. The class may fail because of the very classpath that jar is on. Read [classes](classes#failed-to-load) for how the agent names a class that failed to load.
+```text
+otherlode: could not read /opt/shop/lib/broken.jar for the dependency listing, skipping it
+```
 
-### A Kotlin service always uses kotlin-stdlib
+If the whole listing fails, that run reports no dependencies:
 
-Every Kotlin class carries the runtime-visible `kotlin.Metadata` annotation, so kotlin-stdlib always reads as used on a Kotlin service. A Java service that pulls kotlin-stdlib in is judged on its own use.
+```text
+otherlode: the startup dependency listing failed; no dependencies will be reported
+```
+
+Other jars turn up later, as when an application server opens a WAR or a plugin loader opens a jar. The agent adds a dependency for each when a class from it first loads. Such a dependency can never read as unloaded, and a jar that never loads a class is never seen.
+
+### Counting loaded classes
+
+On every flush the agent counts how many different classes the JVM has loaded from each dependency. The count never falls, even if a class unloads. It leaves out lambda classes and classes with no known location.
+
+### Identity
+
+The agent identifies a jar by `groupId:artifactId`. The version isn't part of the identity, so an upgrade doesn't look like a new dependency. The identity comes from the first of these that gives one:
+
+1. **The `pom.properties` files** that Maven puts under `META-INF/maven/`. A shaded jar can hold several. It is still one dependency, and carries all of their identities.
+2. **The file name**, split where the version starts, so `guava-33.0.0-jre.jar` is `guava` at `33.0.0-jre`. A bare number isn't read as a version, so `endpoints-ktor-2.jar` has none. An identity from a file name has no group. If the name has no version, it comes from `Implementation-Version` in the manifest.
+
+Two jars with the same identities are one dependency, and the first on the classpath gives its location and number of classes.
+
+### Location
+
+Each dependency shows where its jar was found: the path on disk, with symbolic links followed for a jar on `java.class.path`, or the entry in your application's jar, such as `BOOT-INF/lib/jackson-databind-2.17.0.jar`. The agent writes your home folder as `~`. [Names and paths](data-sent#names-and-paths) has the exceptions.
+
+## Reading your application's SBOM
+
+If your application ships a software bill of materials (SBOM), the agent reads it once per run and sends it. Otherlode then shows [which direct dependency brings a jar in](/docs/server/inventory#where-a-dependency-comes-from). An SBOM never changes a dependency's identity or status.
+
+### Where the agent finds the SBOM
+
+The agent reads CycloneDX JSON only. It uses the first of these that exists, and doesn't try the next if that one can't be read:
+
+1. The file that [`sbomPath`](configuration#sbompath) names.
+2. The entry that `Sbom-Location` names in the manifest of your Spring Boot jar, executable WAR or unpacked application, if `Sbom-Format` is `CycloneDX`.
+3. `META-INF/sbom/application.cdx.json` in that jar or application.
+
+Spring Boot 3.3 and later writes the third, and names it in the manifest, when your build applies the CycloneDX plugin. Set `sbomPath` if your SBOM is somewhere else.
+
+### What the report says
+
+Each run reports its SBOM as found, not found or unreadable. A file that `sbomPath` names and the agent can't open is unreadable. An unreadable SBOM also logs a WARNING with the reason:
+
+```text
+otherlode: the SBOM at <location> is unreadable: <reason>
+```
+
+An SBOM is unreadable when it:
+
+- isn't valid JSON, or its `bomFormat` isn't `CycloneDX`
+- has a component with no `name`, an entry in `dependencies` with no `ref`, or two components with the same `bom-ref`
+- has a `scope` other than `required`, `optional` or `excluded`
+- is larger than 16 MiB, is nested deeper than 64 levels, or holds more than 300,000 values that the agent reads
+- would make a report of more than 50,000 elements or 4 MiB. The components, the entries in `dependencies` and the names under each `dependsOn` all count as elements.
+- isn't where `Sbom-Location` says it is, or `Sbom-Location` points outside the unpacked application
+
+A component with no `bom-ref` gets one from the agent: `otherlode:component:` and its position in the file.
+
+### How a jar matches a component
+
+When an SBOM was found, the agent matches each dependency to one of its components:
+
+1. **By SHA-1.** The component's hash equals the jar's.
+2. **By file name**, if no component has the jar's hash. This considers only components that carry no SHA-1. The jar's name has to be `name-version.jar`, with the classifier if the component has one, and with or without `group-` in front. If the jar has a `pom.properties`, the group and artifact have to agree too.
+
+| Match | Meaning |
+|---|---|
+| `matched` | One component fits. The dependency carries its `bom-ref`. |
+| `not-listed` | No component fits. `spring-boot-jarmode-tools` always reads this way, because Spring Boot adds it after the SBOM is written. |
+| `ambiguous` | More than one component fits, or the agent couldn't read the jar's hash and the SBOM has hashes. |
+
+Without a readable SBOM, dependencies carry no match.
 
 ## When a dependency is listed
 
-The agent sends a dependency's entry only after the receiver confirmed the sends of the first flush that counted its loaded classes, even when that count is zero and no count goes out for it. It also sends no dependency entry until a manifest that carries the [SBOM report](#reading-your-applications-sbom) is confirmed. On the manifest, the agent holds back the mapping from a referenced class to that dependency under the same condition. An absent reference names no dependency, so nothing holds it back. A static baseline chunk carries the mappings of the names its classes reference, held back or not.
+A dependency usually appears within a flush or two of startup. The agent sends it only after the SBOM report and the first count of its loaded classes have been delivered, so that a dependency never appears as unloaded just because its count is still on the way.
 
-The manifest of each instance also carries a flag that means "dependencies listed". The agent sets it once the startup listing has finished and the agent has delivered the SBOM report, every startup dependency and every reference mapping it recorded before the listing ended. Before that point, an empty list of dependencies or absent references means "not listed yet", not "none".
+Once the listing has finished and everything in it has been delivered, the agent marks the instance as **dependencies listed**. Until then, an empty list means "not known yet". If the listing failed, the mark never comes. In a test, call `awaitDependenciesListed` before you ask about dependencies.
 
-The entry usually arrives in the same flush as the first count, and at the earliest on the flush after the listing ends.
+The static baseline waits up to 2 minutes for the listing. If the listing fails or takes longer, the baseline is sent without references, and the agent logs one of these:
+
+```text
+otherlode: the static baseline is sent without references because the dependency listing failed, so there are no dependencies to map them to
+otherlode: the dependency listing had not finished after PT2M; the static baseline is sent without references
+```
 
 ## Query dependencies in tests
 
-[The testkit](testkit) applies the statuses above inside one test JVM. See [the testkit API](testkit-api) for the signatures.
-
-| Query | Returns |
-|---|---|
-| `dependency(groupId, artifactId)` | The status of one dependency. Pass `null` as the group for a file-name identity. |
-| `unloadedDependencies()` | Every dependency with status unloaded. |
-| `unreferencedDependencies()` | Every dependency with status unreferenced. |
-| `unreachedDependencies()` | Every dependency with status unreached, with the sites that reference it. |
-| `failedToLoadDependencies()` | Every dependency with status failed to load. |
-| `failedToInitializeDependencies()` | Every dependency with status failed to initialise. |
-| `absentReferences()` | Every absent reference, with its sites. |
-| `awaitDependency(groupId, artifactId, timeout)` | Waits until a manifest lists the dependency. |
-| `awaitDependenciesListed(timeout)` | Waits until the testkit has heard from at least one instance and every instance it heard from has sent the "dependencies listed" flag. |
-
-The result of a query is a `DependencyStatus` with a `DependencyUsage` value. `DependencyUsage` has the values `UNLOADED`, `UNREFERENCED`, `UNREACHED`, `NO_LIVE_REFERENCE`, `FAILED_TO_LOAD`, `USED`, `LOADED`, `RESOURCES_ONLY`, `FAILED_TO_INITIALIZE`, and `WITHOUT_EVIDENCE`. A later release can add values, so a `when` over it needs an `else` branch. Each referencing site prints as `Class#method`, with `(class level)`, `(never loaded)`, `(failed to load)`, or `(failed to initialise)` where they apply.
-
-These rules apply to the queries:
-
-- `dependency` throws `UnknownDependencyException` when no manifest listed the dependency. The message names the identities the collector knows.
-- When several dependencies carry the identity you asked for, as when a plain jar and a shaded jar both bundle it, `dependency` returns the one whose only identity it is. It throws `IllegalStateException` when none of them has it as its only identity, and the message names each candidate.
-- The five list queries and `absentReferences()` throw `IllegalStateException` until the testkit has heard from at least one instance and every instance it heard from has sent the "dependencies listed" flag. Call `awaitDependenciesListed` first.
-- `unreachedDependencies()`, `failedToLoadDependencies()` and `failedToInitializeDependencies()` throw `IllegalStateException` while an instance's zero counts are not evidence, as `neverHit` does. `dependency` throws then too, but only when the status it would return is unreached, no live reference, failed to load or failed to initialise, and the dependency has referencing sites.
-- `unreferencedDependencies()`, `unreachedDependencies()`, `failedToLoadDependencies()` and `failedToInitializeDependencies()` also throw `IllegalStateException` while any dependency reads no live reference or loaded, or no instance recorded references. A dependency reads no live reference only while some instance that lists it has sent no complete baseline, or a complete baseline that does not say it recorded the references of classes with nothing to probe, so run every instance with `staticBaselineEnabled=true`. `absentReferences()` throws when no instance recorded references.
-- Hits and reference sites that separate used from unreached arrive like any probe data. Wait for them with `awaitSettled`.
+The testkit answers the same questions inside one test JVM, with queries such as `unreferencedDependencies()` and `dependency(groupId, artifactId)`. [Dependency queries](testkit-api#dependency-queries) lists them, and says when they throw instead of answering.
