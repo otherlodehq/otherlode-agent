@@ -42,13 +42,15 @@ gomod_at() { # repo ref
 
 latest_collector_tag() {
   local tag
-  if tag=$(gh api "repos/$COLLECTOR_REPO/releases/latest" --jq .tag_name 2>/dev/null) && [ -n "$tag" ]; then
-    echo "$tag"
-    return 0
-  fi
   tag=$(gh api "repos/$COLLECTOR_REPO/tags" --paginate --jq '.[].name' 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1) || true
-  [ -n "$tag" ] || die "the collector has no release and no v* tag: cut the collector's first release before the agent's (ADR 0062)"
+  [ -n "$tag" ] || die "the collector has no v* tag: cut the collector's first release before the agent's"
   echo "$tag"
+}
+
+stale_examples() { # last_version file...
+  local last=${1//./\\.}
+  shift
+  grep -nE "otherlode-(agent|testkit)[-:]$last($|[^0-9.]|\\.($|[^0-9]))" "$@" || [ $? -eq 1 ]
 }
 
 check_binding() { # label repo ref newest_commit newest_epoch
@@ -142,6 +144,12 @@ main() {
   local section
   section=$(scripts/changelog-section.sh "$version")
   [[ "$section" =~ [^[:space:]] ]] || die "CHANGELOG.md has no non-empty '## [$version]' section"
+  local stale
+  if [ -n "$last" ]; then
+    stale=$(stale_examples "${last#v}" README.md docs/site/*.md) || die "cannot search the docs for old versions"
+    [ -z "$stale" ] || die "these examples name ${last#v}; set them to $version first:
+$stale"
+  fi
 
   if [ "$allow_stale" -eq 1 ]; then
     echo "WARNING: --allow-stale-bindings given, the server and collector bindings are NOT checked." >&2
