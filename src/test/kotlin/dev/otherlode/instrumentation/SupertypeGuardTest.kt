@@ -33,6 +33,15 @@ class SupertypeGuardTest {
             .describe(internalName.replace('/', '.'))
             .resolve()
 
+    private fun describe(
+        internalName: String,
+        classFile: ByteArray,
+    ): TypeDescription =
+        TypePool.Default.WithLazyResolution
+            .of(ClassFileLocator.Simple.of(internalName.replace('/', '.'), classFile))
+            .describe(internalName.replace('/', '.'))
+            .resolve()
+
     private fun missingFor(
         loader: ClassLoader,
         internalName: String,
@@ -94,6 +103,24 @@ class SupertypeGuardTest {
     }
 
     @Test
+    fun `an interface only the received bytes carry is not missing`() {
+        val child = internal("Child")
+        val loader = loaderOf(child to AbsentTypeFixtures.subtype(child, "java/lang/Object", "java/lang/Runnable"))
+        val received = AbsentTypeFixtures.subtype(child, "java/lang/Object", "java/lang/Runnable", internal("AddedByAnotherAgent"))
+
+        assertNull(guard.missingSupertype(describe(child, received), loader))
+    }
+
+    @Test
+    fun `a supertype the class file names is missing even when the received bytes drop it`() {
+        val child = internal("Child")
+        val loader = loaderOf(child to AbsentTypeFixtures.subtype(child, "java/lang/Object", absent + "Contract"))
+        val received = AbsentTypeFixtures.subtype(child, "java/lang/Object")
+
+        assertEquals("com.example.absent.Contract", guard.missingSupertype(describe(child, received), loader))
+    }
+
+    @Test
     fun `a supertype cycle ends the walk`() {
         val first = internal("First")
         val second = internal("Second")
@@ -120,14 +147,8 @@ class SupertypeGuardTest {
         val bytes = AbsentTypeFixtures.subtype(child, internal("Parent"), "java/lang/Runnable")
         val onlyJava = AbsentTypeFixtures.subtype(child, "java/lang/Object", "java/lang/Runnable")
 
-        fun describe(classFile: ByteArray) =
-            TypePool.Default.WithLazyResolution
-                .of(ClassFileLocator.Simple.of(child.replace('/', '.'), classFile))
-                .describe(child.replace('/', '.'))
-                .resolve()
-
-        assertEquals("com.example.guard.Parent", guard.missingSupertype(describe(bytes), loaderOf()))
-        assertNull(guard.missingSupertype(describe(onlyJava), loaderOf()))
+        assertEquals("com.example.guard.Parent", guard.missingSupertype(describe(child, bytes), loaderOf()))
+        assertNull(guard.missingSupertype(describe(child, onlyJava), loaderOf()))
     }
 
     @Test

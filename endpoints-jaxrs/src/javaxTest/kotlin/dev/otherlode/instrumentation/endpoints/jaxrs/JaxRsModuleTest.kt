@@ -37,6 +37,7 @@ class JaxRsModuleTest {
             get(client, port, "/api/orders/7")
             post(client, port, "/api/orders")
             get(client, port, "/reports/summary")
+            get(client, port, "/reports/archive")
             val brokenStatus = status(client, port, "/reports/broken")
             val auditStatus = status(client, port, "/api/orders/7/audit")
 
@@ -58,6 +59,7 @@ class JaxRsModuleTest {
                     "GET /api/orders/{id}",
                     "POST /api/orders",
                     "GET /reports/summary",
+                    "GET /reports/archive",
                     "GET /reports/broken",
                 ),
                 byIdentity.keys,
@@ -85,6 +87,7 @@ class JaxRsModuleTest {
             assertEquals(1L, deltasById.getValue(byIdentity.getValue("GET /api/orders/{id}").endpointId).hitsTotal)
             assertEquals(1L, deltasById.getValue(byIdentity.getValue("POST /api/orders").endpointId).hitsTotal)
             assertEquals(1L, deltasById.getValue(byIdentity.getValue("GET /reports/summary").endpointId).hitsTotal)
+            assertEquals(1L, deltasById.getValue(byIdentity.getValue("GET /reports/archive").endpointId).hitsTotal)
             assertEquals(
                 1L,
                 deltasById.getValue(byIdentity.getValue("GET /reports/broken").endpointId).hitsTotal,

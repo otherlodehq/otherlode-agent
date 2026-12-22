@@ -9,8 +9,16 @@ abstract class BaseReports {
     abstract fun summary(): String
 }
 
+interface ArchivedReports {
+    @GET
+    @Path("/archive")
+    fun archive(): String = "archive"
+}
+
 @Path("/reports")
-class ReportsResource : BaseReports() {
+class ReportsResource :
+    BaseReports(),
+    ArchivedReports {
     override fun summary(): String = "summary"
 
     @GET
