@@ -694,8 +694,7 @@ public final class OtherlodeEndpoints {
      */
     public static void handlerChosen(boolean found) {
         Dispatch dispatch = DISPATCH.get();
-        if (dispatch == null || dispatch.chosen) return;
-        if (!found) return;
+        if (dispatch == null || dispatch.chosen || !found) return;
         dispatch.chosen = true;
         dispatch.count(dispatch.matched);
     }
@@ -732,10 +731,12 @@ public final class OtherlodeEndpoints {
     }
 
     private static final class ExchangeDispatch {
-        final Object earlierPattern;
+        final WeakReference<Object> earlier;
+        final String earlierPattern;
         volatile Object matched;
 
-        ExchangeDispatch(Object earlierPattern) {
+        ExchangeDispatch(Object earlier, String earlierPattern) {
+            this.earlier = new WeakReference<>(earlier);
             this.earlierPattern = earlierPattern;
         }
     }
@@ -744,11 +745,12 @@ public final class OtherlodeEndpoints {
 
     /**
      * A dispatcher received {@code exchange} and will look for its handler, on any thread. Forgets an
-     * earlier match for it. Holds {@code exchange} weakly and compares it by identity. {@code
-     * earlierPattern} is the pattern object an earlier lookup left on it, or null.
+     * earlier match for it. {@code earlier} is the pattern an earlier lookup left on it, written {@code
+     * earlierPattern}, or both are null. Holds {@code exchange} and {@code earlier} weakly and compares
+     * them by identity.
      */
-    public static void exchangeDispatched(Object exchange, Object earlierPattern) {
-        EXCHANGES.put(exchange, new ExchangeDispatch(earlierPattern));
+    public static void exchangeDispatched(Object exchange, Object earlier, String earlierPattern) {
+        EXCHANGES.put(exchange, new ExchangeDispatch(earlier, earlierPattern));
     }
 
     /** Whether {@code exchange} is between {@link #exchangeDispatched} and {@link #exchangeHandled}. */
@@ -756,17 +758,17 @@ public final class OtherlodeEndpoints {
         return EXCHANGES.get(exchange) != null;
     }
 
-    /** The earlier pattern {@link #exchangeDispatched} was given for {@code exchange}, or null. */
-    public static Object earlierPattern(Object exchange) {
-        ExchangeDispatch dispatch = EXCHANGES.get(exchange);
-        return dispatch == null ? null : dispatch.earlierPattern;
-    }
-
     /**
-     * The path patterns that can give {@code merged} when Spring puts {@code earlier} in front of them,
-     * {@code merged} itself first. The caller picks the one that fits the request.
+     * The path patterns that the dispatcher's own lookup of {@code exchange} can have matched, the likelier
+     * first, when it left {@code pattern}, written {@code merged}, on the exchange. Spring puts the earlier
+     * pattern in front of the matched one, without a trailing wildcard. One element is certain, and an empty
+     * one means that the lookup matched no path pattern.
      */
-    public static String[] patternsBeforeMerge(String earlier, String merged) {
+    public static String[] patternsOfDispatch(Object exchange, Object pattern, String merged) {
+        ExchangeDispatch dispatch = EXCHANGES.get(exchange);
+        if (dispatch == null || dispatch.earlierPattern == null) return new String[] {merged};
+        if (dispatch.earlier.get() == pattern) return new String[] {""};
+        String earlier = dispatch.earlierPattern;
         Set<String> patterns = new LinkedHashSet<>();
         patterns.add(merged);
         for (String front : new String[] {earlier, earlier.replaceFirst("/\\*{1,2}$", "")}) {

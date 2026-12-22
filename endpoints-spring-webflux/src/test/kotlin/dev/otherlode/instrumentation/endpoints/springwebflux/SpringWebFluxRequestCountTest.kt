@@ -386,10 +386,11 @@ class SpringWebFluxRequestCountTest {
             .next()
             .then()
 
+    // Spring 5.3 throws when it merges some patterns with themselves, so a second lookup of their routes fails.
+    private val mergesWildcards = runCatching { PathPatternParser().parse("/*").let { it.combine(it) } }.isSuccess
+
     @Test
     fun `a functional route counts at its own pattern after a lookup, whatever that pattern ends in`() {
-        // Spring 5.3 throws when it merges these patterns with themselves.
-        val mergesWildcards = runCatching { PathPatternParser().parse("/*").let { it.combine(it) } }.isSuccess
         val location = directoryResource(staticDirectory())
         val cases =
             listOf(
@@ -399,10 +400,16 @@ class SpringWebFluxRequestCountTest {
                 Triple(route(GET("/deep/**"), handler), "/deep/one/two", "GET /deep/*"),
                 Triple(route(GET("/trail/"), handler), "/trail/", "GET /trail"),
                 Triple(RouterFunctions.nest(path("/nest"), route(GET("/*"), handler)), "/nest/one", "GET /nest/*"),
+                Triple(
+                    RouterFunctions.nest(path("/nest"), route(GET("/**"), handler)).andRoute(GET("/**"), handler),
+                    "/nest/one",
+                    "GET /nest/*",
+                ),
+                Triple(route(GET("/files/**"), handler), "/files/files/one", "GET /files/*"),
                 Triple(RouterFunctions.nest(path("/static"), resources("/**", location)), "/static/app.js", "GET /static/*"),
             )
         for ((routes, path, endpoint) in cases) {
-            if (!mergesWildcards && endpoint in listOf("GET /*", "GET /deep/*")) continue
+            if (!mergesWildcards && endpoint in listOf("GET /*", "GET /deep/*", "GET /files/*")) continue
             withModule { registry ->
                 val context = buildWebFluxContext(routerFunctions = listOf(routes))
                 val declared = identities(registry)
@@ -416,30 +423,48 @@ class SpringWebFluxRequestCountTest {
         }
     }
 
+    @Test
+    fun `a route matched without regard to case counts after a lookup`() {
+        withModule { registry ->
+            val wildcard = if (mergesWildcards) "/wild/**" else "/wild/*"
+            val routes = route(GET(wildcard), handler).andNest(path("/nest"), route(GET("/one"), handler))
+            val context = buildWebFluxContext(routerFunctions = listOf(routes))
+            RouterFunctions.changeParser(routes, PathPatternParser().apply { isCaseSensitive = false })
+            val client = clientBehind({ exchange, chain -> lookup(context, exchange).then(chain.filter(exchange)) }, context)
+
+            assertEquals(200, client.send(HttpMethod.GET, "/WILD/one"))
+            assertEquals(200, client.send(HttpMethod.GET, "/NEST/one"))
+
+            assertEquals(mapOf("GET /wild/*" to 1L, "GET /nest/one" to 1L), hits(registry))
+        }
+    }
+
     // JUnit reflects over every method here before a test installs the module, so no lambda may capture a DispatcherHandler.
     @Test
     fun `a functional route forwarded to counts at its own pattern`() {
-        withModule { registry ->
-            var forward: (ServerRequest) -> Mono<ServerResponse> = { Mono.error(IllegalStateException()) }
-            val routes =
-                route(GET("/old/*"), HandlerFunction { forward(it) })
-                    .andRoute(GET("/new"), handler)
-                    .andRoute(GET("/old"), handler)
-            val context = buildWebFluxContext(routerFunctions = listOf(routes))
-            forward = { request ->
-                val target =
-                    request
-                        .exchange()
-                        .mutate()
-                        .request { it.path("/new") }
-                        .build()
-                context.getBean(DispatcherHandler::class.java).handle(target).then(ServerResponse.ok().build())
+        for ((target, endpoint) in listOf("/new" to "GET /new", "/other/one" to "GET /*")) {
+            withModule { registry ->
+                var forward: (ServerRequest) -> Mono<ServerResponse> = { Mono.error(IllegalStateException()) }
+                val routes =
+                    route(GET("/old/*"), HandlerFunction { forward(it) })
+                        .andRoute(GET("/new"), handler)
+                        .andRoute(GET("/**"), handler)
+                val context = buildWebFluxContext(routerFunctions = listOf(routes))
+                forward = { request ->
+                    val exchange =
+                        request
+                            .exchange()
+                            .mutate()
+                            .request { it.path(target) }
+                            .build()
+                    context.getBean(DispatcherHandler::class.java).handle(exchange).then(ServerResponse.ok().build())
+                }
+                val client = clientBehind({ exchange, chain -> chain.filter(exchange) }, context)
+
+                client.send(HttpMethod.GET, "/old/one")
+
+                assertEquals(mapOf("GET /old/*" to 1L, endpoint to 1L), hits(registry), target)
             }
-            val client = clientBehind({ exchange, chain -> chain.filter(exchange) }, context)
-
-            client.send(HttpMethod.GET, "/old/one")
-
-            assertEquals(mapOf("GET /old/*" to 1L, "GET /new" to 1L), hits(registry))
         }
     }
 

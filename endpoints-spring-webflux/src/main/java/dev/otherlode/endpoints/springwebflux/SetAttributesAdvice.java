@@ -63,23 +63,24 @@ public class SetAttributesAdvice {
                     patternValue instanceof String
                             ? (String) patternValue
                             : ((PathPattern) patternValue).getPatternString();
-            String pattern = merged;
-            Object earlier = OtherlodeEndpoints.earlierPattern(attributes);
-            if (earlier == patternValue) {
-                pattern = "";
-            } else if (earlier instanceof PathPattern) {
+            String[] patterns = OtherlodeEndpoints.patternsOfDispatch(attributes, patternValue, merged);
+            String pattern = patterns[0];
+            String verb = httpMethod == null ? "*" : httpMethod.name();
+            if (patterns.length > 1) {
                 PathContainer path = request.exchange().getRequest().getPath().pathWithinApplication();
+                PathPatternParser parser = new PathPatternParser();
+                parser.setCaseSensitive(false);
                 int bestFit = -1;
-                for (String candidate :
-                        OtherlodeEndpoints.patternsBeforeMerge(((PathPattern) earlier).getPatternString(), pattern)) {
+                for (String candidate : patterns) {
                     int fit = 0;
                     try {
-                        PathPattern parsed = new PathPatternParser().parse(candidate);
-                        if (parsed.matches(path)) fit += 2;
-                        if (((PathPattern) earlier).combine(parsed).getPatternString().equals(merged)) fit++;
+                        if (parser.parse(candidate).matches(path)) fit += 2;
                     } catch (RuntimeException e) {
-                        // Spring refuses to parse or combine some patterns, and one it refuses did not match.
+                        // A pattern Spring refuses to parse did not match.
                     }
+                    if (OtherlodeEndpoints.lookup(MODULE, List.of(FUNCTIONAL_KEY, candidate, verb)) != null
+                            || OtherlodeEndpoints.lookup(MODULE, List.of(FUNCTIONAL_KEY, candidate, "*")) != null
+                            || OtherlodeEndpoints.lookup(MODULE, List.of(PREDICATE_RESOURCE_KEY, candidate, verb)) != null) fit++;
                     if (fit > bestFit) {
                         bestFit = fit;
                         pattern = candidate;
@@ -87,8 +88,6 @@ public class SetAttributesAdvice {
                 }
             }
             if (pattern.isEmpty()) return;
-
-            String verb = httpMethod == null ? "*" : httpMethod.name();
 
             if (RESOURCE_HANDLER_FUNCTION.equals(handlerFunction.getClass().getName())) {
                 Object resource = OtherlodeEndpoints.lookup(MODULE, List.of(PREDICATE_RESOURCE_KEY, pattern, verb));
