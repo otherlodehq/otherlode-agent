@@ -201,7 +201,7 @@ class GreetingServlet : GreetingService {
     override fun destroy() {}
 }
 
-class HiddenServiceServlet : GenericServlet() {
+class HiddenServiceServlet : HttpServlet() {
     @Deprecated("hidden", level = DeprecationLevel.HIDDEN)
     override fun service(
         req: ServletRequest,
