@@ -27,9 +27,9 @@ Compilers add methods and conditions that you didn't write, such as a data class
 | Language | Compiler releases checked |
 |---|---|
 | Java | javac 17, 21 and 25 |
-| Kotlin | kotlinc 1.9.25, 2.1.21, 2.2.21 and 2.4.21, chosen to stand for 1.9 to 2.4, each with its kotlinx.serialization plugin, and 2.1.21 and 2.2.21 also with `-language-version 1.9` |
+| Kotlin | kotlinc 1.9.25, 2.1.21, 2.2.21, 2.4.21 and 2.5.0, chosen to stand for 1.9 to 2.5, each with its kotlinx.serialization plugin, and 2.1.21 and 2.2.21 also with `-language-version 1.9` |
 | Scala 2 | scalac 2.12.18 to 2.12.21 and 2.13.14 to 2.13.18, with the full tests on 2.12.20, 2.13.15, 2.13.16 and 2.13.18 |
-| Scala 3 | Every release from 3.3.3 to 3.10.0 |
+| Scala 3 | Every release from 3.3.3 to 3.10.1 |
 
 Code from any other compiler or release is still counted. If some of it looks like compiler output that the agent doesn't recognise, the agent reports it as an [unread shape](methods-and-branches#unread-shapes), which is never called dead code, and logs a warning.
 

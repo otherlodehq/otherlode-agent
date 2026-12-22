@@ -627,6 +627,24 @@ class KotlincMatrixTest {
             "labels follow the map class, and the throwing default is not listed",
         )
         assertTrue(exhaustive.site.throwingDefault)
+        assertEquals(listOf(code("color")), exhaustive.site.condition)
+    }
+
+    @ParameterizedTest(name = "kotlinc {0}")
+    @MethodSource("versions")
+    fun `a when over an enum keeps its labels and subject however kotlinc holds the subject`(version: String) {
+        val analysis = CompilerFixtures.kotlinc(version).analyzeBranches("Switches")
+
+        fun read(method: String) = kept(analysis, method).single().let { Triple(outcomes(it), it.site.condition, it.site.throwingDefault) }
+
+        val all = listOf("RED", "BLUE", "GREEN")
+        assertEquals(Triple(all, listOf(code("holder.color")), true), read("enumProperty"))
+        assertEquals(Triple(all, listOf(code("holder.color")), true), read("enumSubjectVal"))
+        assertEquals(
+            Triple(listOf("RED", "BLUE", "default"), listOf(code("holder.color")), false),
+            read("enumSubjectValWithElse"),
+        )
+        assertEquals(Triple(listOf("null") + all, listOf(code("color")), true), read("enumNullable"))
     }
 
     @ParameterizedTest(name = "kotlinc {0}")

@@ -324,10 +324,20 @@ internal object SwitchLowering {
                 if (hasNullCheck) {
                     lowering += nullCheck
                     nullable = true
-                    subjectEnd = nullCheck - 1
+                    val load = nullCheck - 2
+                    val stored = varAt(load, Opcodes.ALOAD)
+                    val isThrownSubject =
+                        stored != null && varAt(load - 1, Opcodes.ASTORE) == stored &&
+                            throwsNoBranchFor(defaultOf(switch)) == stored
+                    subjectEnd = if (isThrownSubject) load - 1 else nullCheck - 1
                 } else {
                     subjectEnd = mapIndex
                 }
+            } else if (isMapField(switch - 4, KOTLIN_MAP_OWNER_SUFFIX, KOTLIN_MAP_PREFIX)) {
+                mapIndex = switch - 4
+                val stored = varAt(switch - 3, Opcodes.ALOAD) ?: return null
+                if (varAt(mapIndex - 1, Opcodes.ASTORE) != stored) return null
+                subjectEnd = mapIndex - 1
             } else {
                 val depth = depthAt.getOrNull(switch - 2) ?: return null
                 if (depth < 2) return null
@@ -389,6 +399,7 @@ internal object SwitchLowering {
         }
 
         private fun throwsOnly(switch: Int): Boolean {
+            if (throwsNoBranchFor(defaultOf(switch)) != null) return true
             val start = at(defaultOf(switch)) ?: return false
             val created = (insns.getOrNull(start) as? Insn.TypeOp)?.takeIf { it.opcode == Opcodes.NEW }?.type ?: return false
             if (!plainAt(start + 1, Opcodes.DUP)) return false
@@ -409,6 +420,21 @@ internal object SwitchLowering {
                 }
             return insns.getOrNull(constructor) == Insn.MethodCall(Opcodes.INVOKESPECIAL, created, "<init>", descriptor) &&
                 plainAt(constructor + 1, Opcodes.ATHROW)
+        }
+
+        private fun throwsNoBranchFor(target: Label): Int? {
+            val start = at(target) ?: return null
+            val subject = varAt(start, Opcodes.ALOAD) ?: return null
+            val helper = insns.getOrNull(start + 1) as? Insn.MethodCall ?: return null
+            val callsHelper =
+                helper.opcode == Opcodes.INVOKESTATIC && helper.owner.endsWith(THROW_NO_WHEN_BRANCH_SUFFIX) &&
+                    helper.name == "throwNoWhenBranchMatchedException" &&
+                    helper.descriptor == "(Ljava/lang/Object;)Ljava/lang/Void;"
+            if (!callsHelper || !plainAt(start + 2, Opcodes.POP)) return null
+            val created = (insns.getOrNull(start + 3) as? Insn.TypeOp)?.takeIf { it.opcode == Opcodes.NEW }?.type ?: return null
+            if (!created.endsWith(NOTHING_VALUE_SUFFIX) || !plainAt(start + 4, Opcodes.DUP)) return null
+            if (insns.getOrNull(start + 5) != Insn.MethodCall(Opcodes.INVOKESPECIAL, created, "<init>", "()V")) return null
+            return subject.takeIf { plainAt(start + 6, Opcodes.ATHROW) }
         }
 
         private fun simpleName(type: Type): String? =
@@ -444,6 +470,8 @@ internal object SwitchLowering {
 
     // Matched by suffix because the shaded jar relocates `kotlin/` in string literals.
     private const val NO_WHEN_BRANCH_SUFFIX = "/NoWhenBranchMatchedException"
+    private const val THROW_NO_WHEN_BRANCH_SUFFIX = "/ThrowNoWhenBranchMatchedExceptionKt"
+    private const val NOTHING_VALUE_SUFFIX = "/KotlinNothingValueException"
     private const val JAVAC_MAP_PREFIX = "\$SwitchMap\$"
     private const val KOTLIN_MAP_PREFIX = "\$EnumSwitchMapping\$"
     private const val KOTLIN_MAP_OWNER_SUFFIX = "\$WhenMappings"
