@@ -6,10 +6,12 @@ import java.util.List;
 import java.util.Map;
 import net.bytebuddy.asm.Advice;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.server.PathContainer;
 import org.springframework.web.cors.reactive.CorsUtils;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
  * Runs on entry to {@code RouterFunctionMapping.setAttributes(Map, ServerRequest,
@@ -57,11 +59,33 @@ public class SetAttributesAdvice {
 
             Object patternValue = attributes.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE);
             if (patternValue == null) return;
-            String pattern = OtherlodeEndpoints.patternOfDispatch(
-                    attributes,
+            String merged =
                     patternValue instanceof String
                             ? (String) patternValue
-                            : ((PathPattern) patternValue).getPatternString());
+                            : ((PathPattern) patternValue).getPatternString();
+            String pattern = merged;
+            Object earlier = OtherlodeEndpoints.earlierPattern(attributes);
+            if (earlier == patternValue) {
+                pattern = "";
+            } else if (earlier instanceof PathPattern) {
+                PathContainer path = request.exchange().getRequest().getPath().pathWithinApplication();
+                int bestFit = -1;
+                for (String candidate :
+                        OtherlodeEndpoints.patternsBeforeMerge(((PathPattern) earlier).getPatternString(), pattern)) {
+                    int fit = 0;
+                    try {
+                        PathPattern parsed = new PathPatternParser().parse(candidate);
+                        if (parsed.matches(path)) fit += 2;
+                        if (((PathPattern) earlier).combine(parsed).getPatternString().equals(merged)) fit++;
+                    } catch (RuntimeException e) {
+                        // Spring refuses to parse or combine some patterns, and one it refuses did not match.
+                    }
+                    if (fit > bestFit) {
+                        bestFit = fit;
+                        pattern = candidate;
+                    }
+                }
+            }
             if (pattern.isEmpty()) return;
 
             String verb = httpMethod == null ? "*" : httpMethod.name();

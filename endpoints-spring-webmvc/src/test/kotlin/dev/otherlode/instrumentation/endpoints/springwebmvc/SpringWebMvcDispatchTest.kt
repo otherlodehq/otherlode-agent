@@ -267,4 +267,18 @@ class SpringWebMvcDispatchTest {
             assertEquals(mapOf(route.endpoint to 1L), newHits(), route.name)
         }
     }
+
+    @Test
+    fun `a dispatcher subclass that looks again after finding nothing counts the route it then found`() {
+        withModule { registry ->
+            val context = contextOf(MockMvcBuilders.standaloneSetup(DispatchController()).build())
+            val dispatch = dispatcherWithItsOwnLookup(context, PrefixFallback::class.java)
+            for (path in listOf("/v2/first", "/v2/second", "/first")) {
+                assertEquals(200, dispatch(MockHttpServletRequest(context.servletContext, "GET", path)), path)
+            }
+            assertEquals(404, dispatch(MockHttpServletRequest(context.servletContext, "GET", "/v2/nowhere")))
+
+            assertEquals(mapOf("GET /first" to 2L, "* /second" to 1L), hits(registry))
+        }
+    }
 }

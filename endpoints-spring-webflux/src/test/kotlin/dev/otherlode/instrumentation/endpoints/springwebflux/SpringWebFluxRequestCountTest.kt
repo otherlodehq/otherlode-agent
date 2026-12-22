@@ -11,6 +11,7 @@ import org.springframework.http.server.reactive.ContextPathCompositeHandler
 import org.springframework.mock.web.reactive.function.server.MockServerRequest
 import org.springframework.test.web.reactive.server.HttpHandlerConnector
 import org.springframework.test.web.reactive.server.WebTestClient
+import org.springframework.web.reactive.DispatcherHandler
 import org.springframework.web.reactive.HandlerMapping
 import org.springframework.web.reactive.function.server.HandlerFunction
 import org.springframework.web.reactive.function.server.RequestPredicate
@@ -27,6 +28,7 @@ import org.springframework.web.reactive.function.server.ServerResponse
 import org.springframework.web.server.ServerWebExchange
 import org.springframework.web.server.WebFilter
 import org.springframework.web.server.adapter.WebHttpHandlerBuilder
+import org.springframework.web.util.pattern.PathPatternParser
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import java.net.URI
@@ -357,16 +359,9 @@ class SpringWebFluxRequestCountTest {
             withModule { registry ->
                 val context = contextWithEveryKind()
                 var goOn = false
-
-                fun lookup(exchange: ServerWebExchange): Mono<Void> =
-                    Flux
-                        .fromIterable(context.getBeansOfType(HandlerMapping::class.java).values.sortedWith(AnnotationAwareOrderComparator.INSTANCE))
-                        .concatMap { it.getHandler(exchange) }
-                        .next()
-                        .then()
                 val filter =
                     WebFilter { exchange, chain ->
-                        val lookups = lookup(exchange).then(lookup(exchange))
+                        val lookups = lookup(context, exchange).then(lookup(context, exchange))
                         if (goOn) lookups.then(chain.filter(exchange)) else lookups
                     }
                 val client = clientBehind(filter, context)
@@ -378,6 +373,73 @@ class SpringWebFluxRequestCountTest {
 
                 assertEquals(mapOf(route.endpoint to 1L), hits(registry), route.name)
             }
+        }
+    }
+
+    private fun lookup(
+        context: ApplicationContext,
+        exchange: ServerWebExchange,
+    ): Mono<Void> =
+        Flux
+            .fromIterable(context.getBeansOfType(HandlerMapping::class.java).values.sortedWith(AnnotationAwareOrderComparator.INSTANCE))
+            .concatMap { it.getHandler(exchange) }
+            .next()
+            .then()
+
+    @Test
+    fun `a functional route counts at its own pattern after a lookup, whatever that pattern ends in`() {
+        // Spring 5.3 throws when it merges these patterns with themselves.
+        val mergesWildcards = runCatching { PathPatternParser().parse("/*").let { it.combine(it) } }.isSuccess
+        val location = directoryResource(staticDirectory())
+        val cases =
+            listOf(
+                Triple(route(GET("/"), handler), "/", "GET /"),
+                Triple(route(GET("/*"), handler), "/one", "GET /*"),
+                Triple(route(GET("/wild/*"), handler), "/wild/one", "GET /wild/*"),
+                Triple(route(GET("/deep/**"), handler), "/deep/one/two", "GET /deep/*"),
+                Triple(route(GET("/trail/"), handler), "/trail/", "GET /trail"),
+                Triple(RouterFunctions.nest(path("/nest"), route(GET("/*"), handler)), "/nest/one", "GET /nest/*"),
+                Triple(RouterFunctions.nest(path("/static"), resources("/**", location)), "/static/app.js", "GET /static/*"),
+            )
+        for ((routes, path, endpoint) in cases) {
+            if (!mergesWildcards && endpoint in listOf("GET /*", "GET /deep/*")) continue
+            withModule { registry ->
+                val context = buildWebFluxContext(routerFunctions = listOf(routes))
+                val declared = identities(registry)
+                val client = clientBehind({ exchange, chain -> lookup(context, exchange).then(chain.filter(exchange)) }, context)
+
+                assertEquals(200, client.send(HttpMethod.GET, path), endpoint)
+
+                assertEquals(setOf(endpoint to 1L), hits(registry).map { it.key to it.value }.toSet())
+                assertEquals(declared, identities(registry), endpoint)
+            }
+        }
+    }
+
+    // JUnit reflects over every method here before a test installs the module, so no lambda may capture a DispatcherHandler.
+    @Test
+    fun `a functional route forwarded to counts at its own pattern`() {
+        withModule { registry ->
+            var forward: (ServerRequest) -> Mono<ServerResponse> = { Mono.error(IllegalStateException()) }
+            val routes =
+                route(GET("/old/*"), HandlerFunction { forward(it) })
+                    .andRoute(GET("/new"), handler)
+                    .andRoute(GET("/old"), handler)
+            val context = buildWebFluxContext(routerFunctions = listOf(routes))
+            forward = { request ->
+                val target =
+                    request
+                        .exchange()
+                        .mutate()
+                        .request { it.path("/new") }
+                        .build()
+                context.getBean(DispatcherHandler::class.java).handle(target).then(ServerResponse.ok().build())
+            }
+            val client = clientBehind({ exchange, chain -> chain.filter(exchange) }, context)
+
+            client.send(HttpMethod.GET, "/old/one")
+
+            assertEquals(mapOf("GET /old/*" to 1L, "GET /new" to 1L), hits(registry))
         }
     }
 

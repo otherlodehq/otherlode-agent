@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -687,12 +688,16 @@ public final class OtherlodeEndpoints {
         if (dispatch.asked || dispatch.matched == null) dispatch.matched = entry;
     }
 
-    /** The dispatcher has looked for a handler. Counts the endpoint matched since {@link #choosingHandler} when it found one. */
+    /**
+     * The dispatcher has looked for a handler. Counts the endpoint matched since {@link #choosingHandler} when
+     * it found one. After a look that found none, it can look again.
+     */
     public static void handlerChosen(boolean found) {
         Dispatch dispatch = DISPATCH.get();
         if (dispatch == null || dispatch.chosen) return;
+        if (!found) return;
         dispatch.chosen = true;
-        if (found) dispatch.count(dispatch.matched);
+        dispatch.count(dispatch.matched);
     }
 
     /** Counts {@code entry} for the innermost dispatch on this thread, or as {@link #hit} does with none open. */
@@ -727,10 +732,10 @@ public final class OtherlodeEndpoints {
     }
 
     private static final class ExchangeDispatch {
-        final String earlierPattern;
+        final Object earlierPattern;
         volatile Object matched;
 
-        ExchangeDispatch(String earlierPattern) {
+        ExchangeDispatch(Object earlierPattern) {
             this.earlierPattern = earlierPattern;
         }
     }
@@ -740,9 +745,9 @@ public final class OtherlodeEndpoints {
     /**
      * A dispatcher received {@code exchange} and will look for its handler, on any thread. Forgets an
      * earlier match for it. Holds {@code exchange} weakly and compares it by identity. {@code
-     * earlierPattern} is the pattern an earlier lookup left on it, or null.
+     * earlierPattern} is the pattern object an earlier lookup left on it, or null.
      */
-    public static void exchangeDispatched(Object exchange, String earlierPattern) {
+    public static void exchangeDispatched(Object exchange, Object earlierPattern) {
         EXCHANGES.put(exchange, new ExchangeDispatch(earlierPattern));
     }
 
@@ -751,14 +756,25 @@ public final class OtherlodeEndpoints {
         return EXCHANGES.get(exchange) != null;
     }
 
-    /**
-     * {@code pattern} without the earlier pattern {@link #exchangeDispatched} was given, when it starts
-     * with one. A null {@code pattern} gives null.
-     */
-    public static String patternOfDispatch(Object exchange, String pattern) {
+    /** The earlier pattern {@link #exchangeDispatched} was given for {@code exchange}, or null. */
+    public static Object earlierPattern(Object exchange) {
         ExchangeDispatch dispatch = EXCHANGES.get(exchange);
-        if (pattern == null || dispatch == null || dispatch.earlierPattern == null) return pattern;
-        return pattern.startsWith(dispatch.earlierPattern) ? pattern.substring(dispatch.earlierPattern.length()) : pattern;
+        return dispatch == null ? null : dispatch.earlierPattern;
+    }
+
+    /**
+     * The path patterns that can give {@code merged} when Spring puts {@code earlier} in front of them,
+     * {@code merged} itself first. The caller picks the one that fits the request.
+     */
+    public static String[] patternsBeforeMerge(String earlier, String merged) {
+        Set<String> patterns = new LinkedHashSet<>();
+        patterns.add(merged);
+        for (String front : new String[] {earlier, earlier.replaceFirst("/\\*{1,2}$", "")}) {
+            if (!merged.startsWith(front)) continue;
+            String rest = merged.substring(front.length());
+            patterns.add(rest.startsWith("/") ? rest : "/" + rest);
+        }
+        return patterns.toArray(new String[0]);
     }
 
     /**

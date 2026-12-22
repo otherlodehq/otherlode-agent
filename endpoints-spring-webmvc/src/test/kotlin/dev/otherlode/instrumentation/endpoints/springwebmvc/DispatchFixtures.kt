@@ -4,6 +4,7 @@ import net.bytebuddy.ByteBuddy
 import net.bytebuddy.implementation.MethodDelegation
 import net.bytebuddy.implementation.bind.annotation.Argument
 import net.bytebuddy.implementation.bind.annotation.RuntimeType
+import net.bytebuddy.implementation.bind.annotation.SuperMethod
 import net.bytebuddy.implementation.bind.annotation.This
 import net.bytebuddy.matcher.ElementMatchers.named
 import org.springframework.core.annotation.AnnotationAwareOrderComparator
@@ -20,6 +21,7 @@ import org.springframework.web.context.WebApplicationContext
 import org.springframework.web.servlet.DispatcherServlet
 import org.springframework.web.servlet.HandlerMapping
 import org.springframework.web.util.ServletRequestPathUtils
+import java.lang.reflect.Method
 import java.util.concurrent.Callable
 
 @RestController
@@ -92,15 +94,39 @@ class OwnLookup {
     }
 }
 
-/** A `DispatcherServlet` subclass whose `getHandler` walks the mappings itself. */
-fun dispatcherWithItsOwnLookup(context: WebApplicationContext): (MockHttpServletRequest) -> Int {
+/** Looks a request under `/v2` up again without that prefix when no handler takes it as it is. */
+class PrefixFallback {
+    companion object {
+        @JvmStatic
+        @RuntimeType
+        fun getHandler(
+            @SuperMethod superMethod: Method,
+            @This servlet: Any,
+            @Argument(0) request: Any,
+        ): Any? {
+            superMethod.invoke(servlet, request)?.let { return it }
+            val original = request as MockHttpServletRequest
+            val uri = original.requestURI.orEmpty()
+            if (!uri.startsWith("/v2/")) return null
+            val stripped = MockHttpServletRequest(original.servletContext, original.method, uri.removePrefix("/v2"))
+            ServletRequestPathUtils.parseAndCache(stripped)
+            return superMethod.invoke(servlet, stripped)
+        }
+    }
+}
+
+/** A `DispatcherServlet` subclass whose `getHandler` is the one of [lookup]. */
+fun dispatcherWithItsOwnLookup(
+    context: WebApplicationContext,
+    lookup: Class<*> = OwnLookup::class.java,
+): (MockHttpServletRequest) -> Int {
     val servletClass =
         ByteBuddy()
             .subclass(DispatcherServlet::class.java)
             .method(named("getHandler"))
-            .intercept(MethodDelegation.to(OwnLookup::class.java))
+            .intercept(MethodDelegation.to(lookup))
             .make()
-            .load(OwnLookup::class.java.classLoader)
+            .load(lookup.classLoader)
             .loaded
     val servlet = servletClass.getConstructor(WebApplicationContext::class.java).newInstance(context)
     servlet.init(MockServletConfig(context.servletContext))
