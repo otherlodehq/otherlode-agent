@@ -164,6 +164,30 @@ class JaxRsModuleAnnotationInheritanceTest {
     }
 
     @Test
+    fun `a method inherits annotations through type arguments, arrays and a method's own type variable`() {
+        assertEquals(
+            setOf("GET" to "/array", "GET" to "/own-variable", "GET" to "/bound"),
+            declaredBy(GenericShapesResource::class.java, jerseyPresent = false),
+        )
+    }
+
+    @Test
+    fun `an overload of an annotated generic method inherits nothing`() {
+        assertEquals(setOf("GET" to "/found"), declaredBy(OverloadingResource::class.java, jerseyPresent = false))
+    }
+
+    @Test
+    fun `a primitive parameter overrides a type variable except beside Jersey, which serves no such route`() {
+        assertEquals(setOf("GET" to "/found"), declaredBy(PrimitiveResource::class.java, jerseyPresent = false))
+        assertEquals(emptySet(), declaredBy(PrimitiveResource::class.java, jerseyPresent = true))
+    }
+
+    @Test
+    fun `an interface of a superclass comes before the class's own`() {
+        assertEquals(setOf("GET" to "/from-superclass"), declaredBy(SuperclassInterfaceResource::class.java, jerseyPresent = false))
+    }
+
+    @Test
     fun `a custom annotation meta-annotated with HttpMethod is read as that verb, uppercased`() {
         assertEquals(setOf("PURGE" to "/cache"), declaredBy(CustomVerbResource::class.java, jerseyPresent = false))
     }
@@ -593,6 +617,68 @@ private abstract class AnnotatedMethodBase {
 @Path("/")
 private class OverridingResource : AnnotatedMethodBase() {
     override fun read(): String = "child"
+}
+
+private interface GenericShapes<T : Any, B : Number> {
+    @GET
+    @Path("/array")
+    fun array(ids: Array<T>): String
+
+    @GET
+    @Path("/own-variable")
+    fun <T : CharSequence> ownVariable(value: T): String
+
+    @GET
+    @Path("/bound")
+    fun <V : B> bound(value: V): String
+}
+
+@Path("/")
+private class GenericShapesResource : GenericShapes<String, Number> {
+    override fun array(ids: Array<String>): String = "array"
+
+    override fun <T : CharSequence> ownVariable(value: T): String = "own variable"
+
+    override fun <V : Number> bound(value: V): String = "bound"
+}
+
+private interface Finder<T> {
+    @GET
+    @Path("/found")
+    fun find(id: T): String
+}
+
+@Path("/")
+private class OverloadingResource : Finder<String> {
+    override fun find(id: String): String = id
+
+    fun find(id: StringBuilder): String = "overload of $id"
+}
+
+@Path("/")
+private class PrimitiveResource : Finder<Long> {
+    override fun find(id: Long): String = "$id"
+}
+
+private interface ReadsFromSuperclass {
+    @GET
+    @Path("/from-superclass")
+    fun read(): String
+}
+
+private interface ReadsFromInterface {
+    @GET
+    @Path("/from-interface")
+    fun read(): String
+}
+
+private abstract class ReadingBase : ReadsFromSuperclass
+
+@Path("/")
+private class SuperclassInterfaceResource :
+    ReadingBase(),
+    ReadsFromInterface {
+    override fun read(): String = "read"
 }
 
 private interface GrandparentInterface {
