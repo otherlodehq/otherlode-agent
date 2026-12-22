@@ -747,7 +747,7 @@ public final class OtherlodeEndpoints {
      * earlier match for it. {@code afterLookup} says that an earlier lookup left its pattern on the exchange.
      */
     public static void exchangeDispatched(Map<String, Object> exchange, boolean afterLookup) {
-        exchange.remove(OWN_PATTERNS);
+        forgetPatterns(exchange);
         EXCHANGES.put(exchange, new ExchangeDispatch(afterLookup));
     }
 
@@ -786,7 +786,7 @@ public final class OtherlodeEndpoints {
 
     /** Removes what {@link #patternMatched} added to {@code attributes}. */
     public static void forgetPatterns(Map<String, Object> attributes) {
-        attributes.remove(OWN_PATTERNS);
+        if (attributes.containsKey(OWN_PATTERNS)) attributes.remove(OWN_PATTERNS);
     }
 
     /**

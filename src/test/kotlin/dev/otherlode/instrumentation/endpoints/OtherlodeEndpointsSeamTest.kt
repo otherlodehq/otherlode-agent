@@ -11,6 +11,7 @@ import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.TestMethodOrder
 import java.lang.reflect.Proxy
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -708,6 +709,17 @@ class OtherlodeEndpointsSeamTest {
         OtherlodeEndpoints.exchangeMatched(exchange, "second")
         repeat(2) { OtherlodeEndpoints.exchangeHandled(exchange) }
         assertEquals(listOf<Any>("second"), hits)
+    }
+
+    @Test
+    @Order(22)
+    fun `an exchange whose attributes can't be written still counts`() {
+        val hits = recordedHits()
+        val exchange = Collections.unmodifiableMap(HashMap<String, Any>())
+        OtherlodeEndpoints.exchangeDispatched(exchange, false)
+        OtherlodeEndpoints.exchangeMatched(exchange, "only")
+        OtherlodeEndpoints.exchangeHandled(exchange)
+        assertEquals(listOf<Any>("only"), hits)
     }
 
     @Test
