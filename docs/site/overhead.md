@@ -101,7 +101,9 @@ The comparison above measured six or seven more threads with the agent. In a thr
 
 | Thread | When it runs |
 |---|---|
-| `otherlode-export`, two `otherlode-export-send`, and the threads of the JDK's HTTP client | Always |
+| `otherlode-export` and two `otherlode-export-send` | Always |
+| The threads of the JDK's HTTP client | Always, on a JVM with the `java.net.http` module |
+| `otherlode-http` | During each send, on a JVM without that module |
 | `otherlode-trim` | Always, on Linux. It works [once an hour](#memory-over-days) |
 | `otherlode-class-listing` | Briefly at startup |
 | `otherlode-static-baseline-scan` | At startup, when the [static baseline](#opt-in-costs) is on |

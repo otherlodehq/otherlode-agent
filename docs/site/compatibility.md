@@ -14,9 +14,10 @@ The agent has to be there [when the JVM starts](attach). It can't attach to one 
 
 ## Module path and linked images
 
-Most applications run from the classpath, and this section doesn't apply to them. If yours runs from the module path (`java -p … -m …`) or in an image that you built with `jlink`, check two things:
+Most applications run from the classpath, and this section doesn't apply to them. If yours runs from the module path (`java -p … -m …`) or in an image that you built with `jlink`, check these:
 
-- **The agent needs the `java.net.http` module.** If neither your application nor the launch command brings it in, the agent fails to start and turns itself off. Add `--add-modules java.net.http` to the launch command, and include the module in a linked image. See [the HTTP client module is missing](troubleshooting#the-http-client-module-is-missing).
+- **A linked image needs the `java.instrument` module.** The JVM can't load any Java agent without it.
+- **On JDK 17 and 21, add `jdk.crypto.ec` to a linked image that sends over `https`.** Without it, the JVM can't connect to a server that offers only elliptic-curve key exchange. The agent then logs an `SSLHandshakeException` for each send.
 - **Some findings aren't available.** The agent sends no [class listing](classes#when-no-listing-is-sent) for an application that runs from the module path, so Otherlode can't report its classes as removed. The [static baseline](classes#what-the-scan-covers) doesn't cover modules either, so their classes are never reported as never loaded. Methods, branches and endpoints are counted as usual.
 
 ## Compilers

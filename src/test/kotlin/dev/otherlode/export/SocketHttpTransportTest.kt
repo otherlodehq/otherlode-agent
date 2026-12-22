@@ -228,6 +228,76 @@ class SocketHttpTransportTest {
     }
 
     @Test
+    fun `a success sent before the body was read is a failure`() {
+        val port =
+            serve { connection ->
+                readHead(connection.getInputStream())
+                connection.getOutputStream().write("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                connection.close()
+            }
+
+        repeat(5) {
+            assertFailsWith<IOException> { transport().send("http://127.0.0.1:$port/", body = ByteArray(20_000_000)) }
+        }
+    }
+
+    @Test
+    fun `a header value that could end its line is refused`() {
+        for (char in listOf('\r', '\n', '\u0000', '\u007f', '\u0100')) {
+            assertFailsWith<HeaderRefusedException>("U+%04X".format(char.code)) {
+                transport().send("http://127.0.0.1:1/", listOf("Authorization" to "Bearer a${char}X-Other: b"))
+            }
+        }
+    }
+
+    @Test
+    fun `a request in flight does not keep the JVM running`() {
+        val port = serve { readRequest(it) }
+        val sender = thread(isDaemon = true) { runCatching { transport().send("http://127.0.0.1:$port/") } }
+        while (received.isEmpty()) Thread.sleep(5)
+
+        val workers = Thread.getAllStackTraces().keys.filter { it.name == "otherlode-http" }
+
+        assertTrue(workers.isNotEmpty() && workers.all { it.isDaemon }, "$workers")
+        sender.interrupt()
+    }
+
+    @Test
+    fun `reads the default proxy and TLS settings once`() {
+        val keys = keyStore("localhost")
+        val port = httpsServer(keys).address.port
+        val reads = CopyOnWriteArrayList<String>()
+        val transport =
+            SocketHttpTransport(
+                Duration.ofSeconds(5),
+                {
+                    reads += "proxy"
+                    null
+                },
+                {
+                    reads += "tls"
+                    sslContext(null, keys)
+                },
+            )
+
+        repeat(3) { assertEquals(202, transport.send("https://localhost:$port/").status) }
+
+        assertEquals(listOf("proxy", "tls"), reads)
+    }
+
+    @Test
+    fun `a SOCKS proxy is passed over`() {
+        val port = answering("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n")
+
+        assertEquals(202, transport(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1))).send("http://127.0.0.1:$port/").status)
+    }
+
+    @Test
+    fun `a JVM with the HTTP client module sends with it`() {
+        assertTrue(HttpExporter.lazyTransport().value is JdkHttpTransport)
+    }
+
+    @Test
     fun `an exchange over its time fails and closes its connection`() {
         val closed = CopyOnWriteArrayList<Int>()
         val port =

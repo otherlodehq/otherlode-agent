@@ -27,12 +27,18 @@ private const val MAX_INTERIM_RESPONSES = 10
 private const val PROXY_AUTHENTICATION_REQUIRED = 407
 private val STATUS_LINE = Regex("HTTP/1\\.[01] (\\d{3})(?: .*)?")
 
-/** An [HttpTransport] that needs only `java.base`. Each request gets a connection of its own. */
+/**
+ * An [HttpTransport] that needs only `java.base`. Each request gets a connection of its own. It reads the
+ * proxy selector and the TLS context once, on first use.
+ */
 internal class SocketHttpTransport(
     private val connectTimeout: Duration,
-    private val proxySelector: () -> ProxySelector? = ProxySelector::getDefault,
-    private val sslContext: () -> SSLContext = SSLContext::getDefault,
+    proxySelector: () -> ProxySelector? = ProxySelector::getDefault,
+    sslContext: () -> SSLContext = SSLContext::getDefault,
 ) : HttpTransport {
+    private val proxySelector by lazy(proxySelector)
+    private val sslContext by lazy(sslContext)
+
     override fun post(
         uri: URI,
         headers: List<Pair<String, String>>,
@@ -104,7 +110,7 @@ internal class SocketHttpTransport(
         }
 
         private fun httpProxy(): InetSocketAddress? {
-            val proxy = proxySelector()?.select(target.uri)?.firstOrNull() ?: return null
+            val proxy = proxySelector?.select(target.uri)?.firstOrNull() ?: return null
             if (proxy.type() != Proxy.Type.HTTP) return null
             val address = proxy.address() as InetSocketAddress
             return if (address.isUnresolved) InetSocketAddress(address.hostString, address.port) else address
@@ -128,7 +134,7 @@ internal class SocketHttpTransport(
         }
 
         private fun encrypt(connection: Socket): Socket {
-            val encrypted = sslContext().socketFactory.createSocket(connection, target.host, target.port, true) as SSLSocket
+            val encrypted = sslContext.socketFactory.createSocket(connection, target.host, target.port, true) as SSLSocket
             encrypted.sslParameters = encrypted.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
             encrypted.startHandshake()
             return encrypted
@@ -153,12 +159,14 @@ internal class SocketHttpTransport(
                 connection.getOutputStream().write(head + body)
                 connection.getOutputStream().flush()
             } catch (e: IOException) {
-                // A receiver can answer, a 413 for one, and close before it has read the whole body.
-                return try {
-                    reader.read()
-                } catch (unanswered: IOException) {
-                    throw e
-                }
+                // A receiver can refuse, with a 413 for one, and close before it has read the whole body.
+                val answer =
+                    try {
+                        reader.read()
+                    } catch (unanswered: IOException) {
+                        throw e
+                    }
+                return if (answer.status in 200..299) throw e else answer
             }
             return reader.read()
         }
