@@ -82,7 +82,7 @@ A similar line, `otherlode: endpoint module <name> bound 8192 request keys at di
 
 The agent declares annotated controllers, URL-mapped handlers such as static resources, functional routes, and mappings that code adds with `registerMapping`, which is how Actuator adds its own.
 
-Each request counts once, on the pattern and verb that Spring chose, even if it completes asynchronously or if Spring Security or OpenTelemetry looks the route up as well. A forward or an include counts at the route it reaches. These requests count nothing:
+Each request counts once, on the pattern and verb that Spring chose, even if it completes asynchronously or if Spring Security or OpenTelemetry looks the route up as well. A forward, an include, an error page or an asynchronous dispatch to another route counts at the route it reaches. These requests count nothing:
 
 - A CORS preflight, which is an `OPTIONS` request with both `Origin` and `Access-Control-Request-Method`. Any other `OPTIONS` request counts if a route maps it.
 - For URL-mapped handlers, a CORS request that Spring refuses, and on Spring 5.3 and 6 a `304 Not Modified` that Spring answers from the handler's last-modified time.
