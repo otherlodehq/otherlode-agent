@@ -393,7 +393,9 @@ class OtherlodeInstrumentation(
     ): DynamicType.Builder<*> {
         if (alreadyLoaded.get() == true) return reweave(builder, typeDescription, classLoader, protectionDomain)
         bootstrapVisibilityGuard.refusal(classLoader)?.let { throw SupertypeRefusal.blindLoader(it) }
-        supertypeGuard.missingSupertype(typeDescription, classLoader)?.let { throw SupertypeRefusal.undefinable(it) }
+        supertypeGuard
+            .missingSupertype(typeDescription, classLoader) { locateClassBytes(typeDescription, classLoader, protectionDomain) }
+            ?.let { throw SupertypeRefusal.undefinable(it) }
         val source = readClassBytes(typeDescription, classLoader, protectionDomain)
         val analysedBytes = source.analysed
         val (analysedMethods, receivedMethods, analysis, pairing) = analyse(typeDescription, classLoader, source)

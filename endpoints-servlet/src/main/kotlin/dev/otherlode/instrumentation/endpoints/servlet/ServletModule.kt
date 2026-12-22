@@ -12,10 +12,10 @@ import net.bytebuddy.dynamic.DynamicType
 import net.bytebuddy.matcher.ElementMatcher
 import net.bytebuddy.matcher.ElementMatchers.declaresMethod
 import net.bytebuddy.matcher.ElementMatchers.isAbstract
-import net.bytebuddy.matcher.ElementMatchers.isBridge
 import net.bytebuddy.matcher.ElementMatchers.isInterface
 import net.bytebuddy.matcher.ElementMatchers.isPublic
 import net.bytebuddy.matcher.ElementMatchers.isStatic
+import net.bytebuddy.matcher.ElementMatchers.isSynthetic
 import net.bytebuddy.matcher.ElementMatchers.named
 import net.bytebuddy.matcher.ElementMatchers.not
 import net.bytebuddy.matcher.ElementMatchers.takesArgument
@@ -68,7 +68,7 @@ private fun serviceMethod(namespace: String): ElementMatcher.Junction<MethodDesc
         .and(isPublic())
         .and(not(isAbstract()))
         .and(not(isStatic()))
-        .and(not(isBridge()))
+        .and(not(isSynthetic()))
 
 private val MARKER_SHIFTS =
     IntArray(256) { SERVICE_DESCRIPTOR_MARKER.size }.also { shifts ->

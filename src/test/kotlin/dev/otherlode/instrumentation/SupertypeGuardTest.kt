@@ -45,7 +45,13 @@ class SupertypeGuardTest {
     private fun missingFor(
         loader: ClassLoader,
         internalName: String,
-    ): String? = guard.missingSupertype(descriptionOf(loader, internalName), loader)
+    ): String? = missingFor(loader, internalName, descriptionOf(loader, internalName))
+
+    private fun missingFor(
+        loader: ClassLoader,
+        internalName: String,
+        type: TypeDescription,
+    ): String? = guard.missingSupertype(type, loader) { loader.getResourceAsStream("$internalName.class")?.readBytes() }
 
     @Test
     fun `a class whose superclass is absent is refused`() {
@@ -108,7 +114,7 @@ class SupertypeGuardTest {
         val loader = loaderOf(child to AbsentTypeFixtures.subtype(child, "java/lang/Object", "java/lang/Runnable"))
         val received = AbsentTypeFixtures.subtype(child, "java/lang/Object", "java/lang/Runnable", internal("AddedByAnotherAgent"))
 
-        assertNull(guard.missingSupertype(describe(child, received), loader))
+        assertNull(missingFor(loader, child, describe(child, received)))
     }
 
     @Test
@@ -117,7 +123,7 @@ class SupertypeGuardTest {
         val loader = loaderOf(child to AbsentTypeFixtures.subtype(child, "java/lang/Object", absent + "Contract"))
         val received = AbsentTypeFixtures.subtype(child, "java/lang/Object", "java/lang/Runnable")
 
-        assertNull(guard.missingSupertype(describe(child, received), loader))
+        assertNull(missingFor(loader, child, describe(child, received)))
     }
 
     @Test
@@ -147,8 +153,8 @@ class SupertypeGuardTest {
         val bytes = AbsentTypeFixtures.subtype(child, internal("Parent"), "java/lang/Runnable")
         val onlyJava = AbsentTypeFixtures.subtype(child, "java/lang/Object", "java/lang/Runnable")
 
-        assertEquals("com.example.guard.Parent", guard.missingSupertype(describe(child, bytes), loaderOf()))
-        assertNull(guard.missingSupertype(describe(child, onlyJava), loaderOf()))
+        assertEquals("com.example.guard.Parent", missingFor(loaderOf(), child, describe(child, bytes)))
+        assertNull(missingFor(loaderOf(), child, describe(child, onlyJava)))
     }
 
     @Test

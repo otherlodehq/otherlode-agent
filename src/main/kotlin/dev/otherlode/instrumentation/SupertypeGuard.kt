@@ -12,14 +12,17 @@ internal class SupertypeGuard(
     fun missingSupertype(
         type: TypeDescription,
         classLoader: ClassLoader?,
+        ownClassFile: () -> ByteArray?,
     ): String? {
         val locator = classFileCache.locatorFor(classLoader)
-        val supertypes = headerOf(type.name, locator) ?: receivedSupertypes(type)
-        return firstMissing(supertypes, locator, hashSetOf(type.name))
+        val namedByClassFile by lazy(LazyThreadSafetyMode.NONE) { ownClassFile()?.let(::supertypesOf) }
+        for (supertype in listOfNotNull(type.superClass) + type.interfaces) {
+            val name = supertype.asErasure().name
+            val missing = firstMissing(listOf(name), locator, hashSetOf(type.name)) ?: continue
+            if (namedByClassFile?.contains(name) != false) return missing
+        }
+        return null
     }
-
-    private fun receivedSupertypes(type: TypeDescription): List<String> =
-        (listOfNotNull(type.superClass) + type.interfaces).map { it.asErasure().name }
 
     private fun firstMissing(
         names: List<String>,
@@ -40,14 +43,16 @@ internal class SupertypeGuard(
         locator: ClassFileLocator,
     ): List<String>? {
         val resolution = locator.locate(name)
-        if (!resolution.isResolved) return null
-        return try {
-            val reader = ClassReader(resolution.resolve())
+        return if (resolution.isResolved) supertypesOf(resolution.resolve()) else null
+    }
+
+    private fun supertypesOf(classFile: ByteArray): List<String>? =
+        try {
+            val reader = ClassReader(classFile)
             (listOfNotNull(reader.superName) + reader.interfaces).map { it.replace('/', '.') }
         } catch (_: RuntimeException) {
             null
         }
-    }
 
     private companion object {
         const val JAVA_PREFIX = "java."
