@@ -1,7 +1,11 @@
 # Soak harness
 
-The harness runs the soak test of `soak/DESIGN.md` on one Debian 12 VM and checks Otherlode's read
-API against `soak/truth.json`. It uses only the Python 3 standard library and Bash.
+The soak test runs the agent, a collector and Otherlode's server together for a week on one Debian 12
+VM. The [two applications](../apps/README.md) have unused code planted in them, and the harness checks
+that Otherlode's read API reports exactly what `soak/truth.json` says it should. `soak/DESIGN.md` has the
+design. You need the server's repository, which isn't public.
+
+The harness uses only the Python 3 standard library and Bash. "Mac" below is the machine you build on.
 
 | File | Where it runs | What it does |
 |---|---|---|
@@ -84,11 +88,12 @@ soakctl check                            # run all eight checks now
 soakctl check --only 3,6                 # or some of them
 ```
 
-Each check is PASS, FAIL or SKIP (not yet due). Check 8 lists each window violation with its time and the event
-that opened the window. Its summary gives the counts of live reads, snapshot reads and report reads. The final check turns a skip into a fail. A failure
-lists its evidence: the rows that differ, the counts compared with the tolerance, the memory slopes,
-the log lines. When a check fails, fix a wrong `truth.json` entry there, and file a product defect
-as a bug. The run also writes these files:
+Each check is PASS, FAIL or SKIP (not yet due). The final check turns a skip into a fail. A failure
+lists its evidence: the rows that differ, the counts compared with the tolerance, the memory slopes or
+the log lines. If `truth.json` is wrong, fix it there. If the product is wrong, file a bug.
+[What each check asserts](#what-each-check-asserts) has the rules.
+
+The run also writes these files:
 
 - `/opt/soak/logs/<instance>.log`: each instance's output, every line stamped by the supervisor.
   The directory also holds `server.log`, `collector.log`, `refresh.log`, `shop-test.log`, `soak.log`, `check.log`.
@@ -98,54 +103,6 @@ as a bug. The run also writes these files:
 - `/opt/soak/state/windows.json`: the window reader's counts, its violations (each with the time of its
   first and last read, how many reads saw it and the event that opened the window) and its reads of
   `shop-1` on `/instances` while the collector refuses manifests. Check 8 reads it.
-
-The checks read the design as follows:
-
-1. Entries are asserted from `from` plus the lag (30 minutes) until `until`. A stale hit is asserted
-   only once the day has passed in real time. `never_in_findings` is checked in check 2.
-2. Every finding row of every service and environment must be named in `truth.json`. The check uses
-   the 30 day view and skips Spring's `* /*`, `* /webjars/*` and `* /error` outside routes.
-3. `calls_total` must lie between the 2xx recorded before the read, less the tolerance, and the
-   2xx, non-2xx and failed requests recorded after, plus the tolerance. The tolerance is one flush
-   interval of requests per route, one more for each `kill -9`, and a few for the requests in flight at a stop.
-   A planned collector stop, collector start or server restart whose `stack.sh` command failed or timed
-   out fails, and so does a collector stop skipped because it fell due more than 30 minutes late.
-4. Each stopped process is looked up by its instance id (`shop-1-g003`). SIGTERM must read as
-   `ended_cleanly` and `kill -9` must not. A crash fails. Runs of `events-crash` and graceful stops inside the
-   collector outage or the refusal window are listed and not asserted.
-5. Per process, after its first 30 minutes: the slope of RSS (MB per hour) must not pass the slope of
-   its control (with a floor of 0) plus 10% of the control's mean RSS per day. Age counts from the process start
-   in `state.json`. Shop instances (`shop-3` too, in its own environment) are compared with `shop-control`, `events-crash` with `events-control`, `events-prod` with
-   `events-control` and `events-staging` with `events-staging-control`. The check uses the control process
-   started closest to the agent process, at the ages both cover. It lists the ages the control does
-   not cover as not compared when they hold two or more samples.
-6. An ERROR line from an agent, the collector or the server fails, except one that an allowlist entry
-   marked `[ERROR]` names inside its disruption's ERROR window: the collector's `sink rejected` lines
-   with reason `transport` or `timeout`, from the server's stop to 30 seconds after it is back. A WARNING needs an
-   allowlist entry whose disruption window holds its time. App output other than the agent's is counted, not judged.
-7. Before each test run and 25 minutes after it, the check reads the identity of every finding live
-   and compares the two, with each cluster's root kind. A root `truth.json` marks `called_only_by_tests` may turn
-   from `uncalled` to `called_only_by_tests`. The clusters marked `called_only_by_tests` in `truth.json` must read so, with the test
-   driver as a caller.
-
-8. After every instance start, graceful or `kill -9` restart, upgrade and crash cycle, collector start
-   (the end of the outage and both restarts of the refusal window) and server restart, the supervisor's
-   window reader opens a window. For 150 real seconds it reads every finding live every 5 real seconds,
-   and for 20 real minutes it reads the report and the snapshot-served routes once a minute. These times
-   do not scale. Each read is judged by check 2's rule, with a dependency held to the status `truth.json`
-   lists. Check 1's planted answers are left to the six-hourly checks, since a run that has not
-   delivered its counts holds those claims back on purpose. Until T0 plus the lag a read judges only
-   never-loaded rows and dependency statuses, and a live read excuses a row about code a `removed`
-   entry names, since it applies no removal.
-   One thread reads, starting before the first instance, and a tick is skipped while the previous read
-   runs. A read that fails is counted and is not a violation, but check 8 fails when more than a tenth of
-   the reads failed. During the refusal, once `shop-1`'s restarted run has had two flushes, its row on
-   `/instances` is read every 5 seconds. Check 8 fails unless one read showed no delta batch yet or a
-   `counts_behind_since`.
-
-The schedule starts `events-crash` and kills it 5 real seconds after it is ready, at T+20h and at 4,
-8 and 12 real minutes after. The last start has `staticBaselineEnabled=false`. In a smoke run the
-gaps stay in real minutes, so the dry run shows them as larger design times.
 
 ## Open the UI
 
@@ -173,3 +130,50 @@ cd soak/harness
 python3 -m unittest                              # the checker against a fake API, the timetable
 python3 soak.py --scale 3600 --dry-run           # prints the timetable and starts nothing
 ```
+
+## What each check asserts
+
+1. Entries are asserted from `from` plus the lag (30 minutes) until `until`. A stale hit is asserted
+   only once the day has passed in real time. `never_in_findings` is checked in check 2.
+2. Every finding row of every service and environment must be named in `truth.json`. The check uses
+   the 30 day view and skips Spring's `* /*`, `* /webjars/*` and `* /error` outside routes.
+3. `calls_total` must lie between the 2xx recorded before the read, less the tolerance, and the
+   2xx, non-2xx and failed requests recorded after, plus the tolerance. The tolerance is one flush
+   interval of requests per route, one more for each `kill -9`, and a few for the requests in flight at a stop.
+   A planned collector stop, collector start or server restart whose `stack.sh` command failed or timed
+   out fails, and so does a collector stop skipped because it fell due more than 30 minutes late.
+4. Each stopped process is looked up by its instance id (`shop-1-g003`). SIGTERM must read as
+   `ended_cleanly` and `kill -9` must not. A crash fails. Runs of `events-crash` and graceful stops inside the
+   collector outage or the refusal window are listed and not asserted.
+5. Per process, after its first 30 minutes: the slope of RSS (MB per hour) must not pass the slope of
+   its control (with a floor of 0) plus 10% of the control's mean RSS per day. Age counts from the process start
+   in `state.json`. Shop instances (`shop-3` too, in its own environment) are compared with `shop-control`, `events-crash` with `events-control`, `events-prod` with
+   `events-control` and `events-staging` with `events-staging-control`. The check uses the control process
+   started closest to the agent process, at the ages both cover. It lists the ages the control does
+   not cover as not compared when they hold two or more samples.
+6. An ERROR line from an agent, the collector or the server fails, except one that an allowlist entry
+   marked `[ERROR]` names inside its disruption's ERROR window: the collector's `sink rejected` lines
+   with reason `transport` or `timeout`, from the server's stop to 30 seconds after it is back. A WARNING needs an
+   allowlist entry whose disruption window holds its time. App output other than the agent's is counted, not judged.
+7. Before each test run and 25 minutes after it, the check reads the identity of every finding live
+   and compares the two, with each cluster's root kind. A root `truth.json` marks `called_only_by_tests` may turn
+   from `uncalled` to `called_only_by_tests`. The clusters marked `called_only_by_tests` in `truth.json` must read so, with the test
+   driver as a caller.
+8. After every instance start, graceful or `kill -9` restart, upgrade and crash cycle, collector start
+   (the end of the outage and both restarts of the refusal window) and server restart, the supervisor's
+   window reader opens a window. For 150 real seconds it reads every finding live every 5 real seconds,
+   and for 20 real minutes it reads the report and the snapshot-served routes once a minute. These times
+   do not scale. Each read is judged by check 2's rule, with a dependency held to the status `truth.json`
+   lists. Check 1's planted answers are left to the six-hourly checks, since a run that has not
+   delivered its counts holds those claims back on purpose. Until T0 plus the lag a read judges only
+   never-loaded rows and dependency statuses, and a live read excuses a row about code a `removed`
+   entry names, since it applies no removal.
+   One thread reads, starting before the first instance, and a tick is skipped while the previous read
+   runs. A read that fails is counted and is not a violation, but check 8 fails when more than a tenth of
+   the reads failed. The report lists each violation with its time and the event that opened the window. During the refusal, once `shop-1`'s restarted run has had two flushes, its row on
+   `/instances` is read every 5 seconds. Check 8 fails unless one read showed no delta batch yet or a
+   `counts_behind_since`.
+
+The schedule starts `events-crash` and kills it 5 real seconds after it is ready, at T+20h and at 4,
+8 and 12 real minutes after. The last start has `staticBaselineEnabled=false`. In a smoke run the
+gaps stay in real minutes, so the dry run shows them as larger design times.
