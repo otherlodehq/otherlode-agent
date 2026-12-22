@@ -19,7 +19,11 @@ private const val HANDLER_METHOD_MAPPING = "org.springframework.web.reactive.res
 private const val REQUEST_MAPPING_HANDLER_MAPPING = "org.springframework.web.reactive.result.method.RequestMappingInfoHandlerMapping"
 private const val URL_HANDLER_MAPPING = "org.springframework.web.reactive.handler.AbstractUrlHandlerMapping"
 private const val FUNCTION_PACKAGE = "org.springframework.web.reactive.function.server"
-private const val REQUEST_PREDICATES = "$FUNCTION_PACKAGE.RequestPredicates"
+private const val PATH_PATTERN_PREDICATE = "$FUNCTION_PACKAGE.RequestPredicates\$PathPatternPredicate"
+
+// Spring 6.1 renamed the request of a nest.
+private const val SUB_PATH_REQUEST = "$FUNCTION_PACKAGE.RequestPredicates\$SubPathServerRequestWrapper"
+private const val NESTED_PATH_REQUEST = "$FUNCTION_PACKAGE.RequestPredicates\$NestedPathPatternServerRequestWrapper"
 private const val PATH_RESOURCE_LOOKUP_FUNCTION = "$FUNCTION_PACKAGE.PathResourceLookupFunction"
 private const val ROUTER_FUNCTION_MAPPING = "$FUNCTION_PACKAGE.support.RouterFunctionMapping"
 
@@ -64,7 +68,9 @@ class SpringWebFluxModule : EndpointModule {
             REQUEST_MAPPING_HANDLER_MAPPING,
             URL_HANDLER_MAPPING,
             ROUTER_FUNCTION_MAPPING,
-            REQUEST_PREDICATES,
+            PATH_PATTERN_PREDICATE,
+            SUB_PATH_REQUEST,
+            NESTED_PATH_REQUEST,
             PATH_RESOURCE_LOOKUP_FUNCTION,
         )
 
@@ -147,12 +153,21 @@ class SpringWebFluxModule : EndpointModule {
                     )
             }
 
-            REQUEST_PREDICATES -> {
+            PATH_PATTERN_PREDICATE, SUB_PATH_REQUEST, NESTED_PATH_REQUEST -> {
+                // Spring 6.1 has a path predicate write to a map of attributes in place of the request.
+                val modifiesAttributes = typeDescription.declaredMethods.any { it.name == "modifyAttributes" }
                 builder.visit(
-                    advice.hook(
-                        "$ADVICE_PACKAGE.MergePatternsAdvice",
-                        named<MethodDescription>("mergePatterns").and(takesArguments(2)),
-                    ),
+                    if (modifiesAttributes) {
+                        advice.hook(
+                            "$ADVICE_PACKAGE.ModifyAttributesAdvice",
+                            named<MethodDescription>("modifyAttributes").and(takesArguments(3)),
+                        )
+                    } else {
+                        advice.hook(
+                            "$ADVICE_PACKAGE.MergeRequestPatternAdvice",
+                            named<MethodDescription>("mergeAttributes").and(takesArguments(3)),
+                        )
+                    },
                 )
             }
 

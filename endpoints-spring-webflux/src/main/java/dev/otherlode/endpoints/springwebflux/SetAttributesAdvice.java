@@ -58,19 +58,18 @@ public class SetAttributesAdvice {
 
             Object patternValue = attributes.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE);
             if (patternValue == null) return;
-            String merged =
-                    patternValue instanceof String
-                            ? (String) patternValue
-                            : ((PathPattern) patternValue).getPatternString();
-            String[] patterns = OtherlodeEndpoints.patternsOfDispatch(attributes, patternValue, merged);
+            Object[] patterns = OtherlodeEndpoints.patternsOfDispatch(attributes, patternValue);
             if (patterns.length == 0) return;
-            String pattern = patterns[0];
-            if (patterns.length > 1) {
-                PathPatternParser parser = new PathPatternParser();
-                PathPattern own = parser.parse(patterns[0]);
-                for (int i = 1; i < patterns.length; i++) own = own.combine(parser.parse(patterns[i]));
-                pattern = own.getPatternString();
+            Object own = patterns[0];
+            for (int i = 1; i < patterns.length; i++) {
+                try {
+                    own = ((PathPattern) own).combine((PathPattern) patterns[i]);
+                } catch (RuntimeException e) {
+                    // PathPattern.combine refuses some pairs, such as "/*.html" with "/a/**".
+                    own = new PathPatternParser().parse((own + "/" + patterns[i]).replaceAll("/+", "/"));
+                }
             }
+            String pattern = own instanceof String ? (String) own : ((PathPattern) own).getPatternString();
             String verb = httpMethod == null ? "*" : httpMethod.name();
 
             if (RESOURCE_HANDLER_FUNCTION.equals(handlerFunction.getClass().getName())) {

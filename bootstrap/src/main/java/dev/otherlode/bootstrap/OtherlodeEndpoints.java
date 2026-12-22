@@ -731,32 +731,41 @@ public final class OtherlodeEndpoints {
 
     private static final class ExchangeDispatch {
         final WeakReference<Object> earlier;
-        final PatternMerge earlierMerge;
         volatile Object matched;
+        private PatternMerge lastMerge;
 
         ExchangeDispatch(Object earlier) {
             this.earlier = earlier == null ? null : new WeakReference<>(earlier);
-            this.earlierMerge = earlier == null ? null : PATTERN_MERGES.get(earlier);
+        }
+
+        synchronized void merged(Object front, Object pattern, Object merged) {
+            lastMerge = new PatternMerge(lastMerge, mergeOf(front), front, pattern, merged);
+        }
+
+        synchronized PatternMerge mergeOf(Object pattern) {
+            PatternMerge merge = lastMerge;
+            while (merge != null && merge.merged.get() != pattern) merge = merge.previous;
+            return merge;
+        }
+    }
+
+    private static final class PatternMerge {
+        final PatternMerge previous;
+        final PatternMerge before;
+        final WeakReference<Object> front;
+        final WeakReference<Object> pattern;
+        final WeakReference<Object> merged;
+
+        PatternMerge(PatternMerge previous, PatternMerge before, Object front, Object pattern, Object merged) {
+            this.previous = previous;
+            this.before = before;
+            this.front = new WeakReference<>(front);
+            this.pattern = new WeakReference<>(pattern);
+            this.merged = new WeakReference<>(merged);
         }
     }
 
     private static final RequestTable<ExchangeDispatch> EXCHANGES = new RequestTable<>();
-
-    private static final class PatternMerge {
-        final PatternMerge before;
-        final WeakReference<Object> front;
-        final String frontPattern;
-        final String pattern;
-
-        PatternMerge(Object front, String frontPattern, String pattern) {
-            this.before = PATTERN_MERGES.get(front);
-            this.front = new WeakReference<>(front);
-            this.frontPattern = frontPattern;
-            this.pattern = pattern;
-        }
-    }
-
-    private static final RequestTable<PatternMerge> PATTERN_MERGES = new RequestTable<>();
 
     /**
      * A dispatcher received {@code exchange} and will look for its handler, on any thread. Forgets an
@@ -767,12 +776,20 @@ public final class OtherlodeEndpoints {
         EXCHANGES.put(exchange, new ExchangeDispatch(earlier));
     }
 
+    /** Whether the lookup of {@code exchange} in progress puts the pattern of an earlier one in front of those it matches. */
+    public static boolean mergesEarlierPattern(Object exchange) {
+        ExchangeDispatch dispatch = EXCHANGES.get(exchange);
+        return dispatch != null && dispatch.earlier != null;
+    }
+
     /**
-     * A lookup matched {@code pattern} behind {@code front}, and {@code merged} is a new object that stands for
-     * the two. Holds {@code front} and {@code merged} weakly and compares them by identity.
+     * The lookup of {@code exchange} matched {@code pattern} behind {@code front}, and left {@code merged} for the
+     * two, which can be one of them. Holds each weakly, compares them by identity, and does nothing unless
+     * {@link #mergesEarlierPattern} holds.
      */
-    public static void patternsMerged(Object front, String frontPattern, String pattern, Object merged) {
-        PATTERN_MERGES.put(merged, new PatternMerge(front, frontPattern, pattern));
+    public static void patternsMerged(Object exchange, Object front, Object pattern, Object merged) {
+        ExchangeDispatch dispatch = EXCHANGES.get(exchange);
+        if (dispatch != null && dispatch.earlier != null) dispatch.merged(front, pattern, merged);
     }
 
     /** Whether {@code exchange} is between {@link #exchangeDispatched} and {@link #exchangeHandled}. */
@@ -782,29 +799,25 @@ public final class OtherlodeEndpoints {
 
     /**
      * The patterns the dispatcher's own lookup of {@code exchange} matched, the outermost first, when it left
-     * {@code merged}, written {@code mergedPattern}, on the exchange. Leaves out what an earlier lookup matched.
-     * Empty when the dispatcher's lookup matched none.
+     * {@code merged} on the exchange. Leaves out what an earlier lookup matched. Empty when the dispatcher's
+     * lookup matched none.
      */
-    public static String[] patternsOfDispatch(Object exchange, Object merged, String mergedPattern) {
+    public static Object[] patternsOfDispatch(Object exchange, Object merged) {
         ExchangeDispatch dispatch = EXCHANGES.get(exchange);
-        if (dispatch == null || dispatch.earlier == null) return new String[] {mergedPattern};
+        if (dispatch == null || dispatch.earlier == null) return new Object[] {merged};
         Object earlier = dispatch.earlier.get();
-        if (merged == earlier) return new String[0];
-        PatternMerge merge = PATTERN_MERGES.get(merged);
-        if (merge == null) return new String[] {mergedPattern};
-        Deque<String> patterns = new ArrayDeque<>();
+        PatternMerge merge = dispatch.mergeOf(merged);
+        if (merge == null) return merged == earlier ? new Object[0] : new Object[] {merged};
+        Deque<Object> patterns = new ArrayDeque<>();
         while (true) {
-            patterns.addFirst(merge.pattern);
-            Object front = merge.front.get();
-            if (front != null && front == earlier) break;
-            if (merge.before == null) {
-                patterns.addFirst(merge.frontPattern);
-                break;
-            }
-            if (merge.before == dispatch.earlierMerge) break;
+            Object pattern = merge.pattern.get();
+            if (pattern != null) patterns.addFirst(pattern);
+            if (merge.before == null) break;
             merge = merge.before;
         }
-        return patterns.toArray(new String[0]);
+        Object front = merge.front.get();
+        if (front != null && front != earlier) patterns.addFirst(front);
+        return patterns.toArray();
     }
 
     /**

@@ -68,29 +68,26 @@ public class ResourceLookupAdvice {
             String template = null;
             if (counted) {
                 Object nest = request.attributes().get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE);
-                String nestPattern = "";
-                if (nest instanceof PathPattern) {
-                    nestPattern = ((PathPattern) nest).getPatternString();
-                } else if (nest instanceof String) {
-                    nestPattern = (String) nest;
+                Object[] patterns =
+                        nest == null ? new Object[0] : OtherlodeEndpoints.patternsOfDispatch(attributes, nest);
+                Object own = patterns.length == 0 ? "" : patterns[0];
+                for (int i = 1; i < patterns.length; i++) {
+                    try {
+                        own = ((PathPattern) own).combine((PathPattern) patterns[i]);
+                    } catch (RuntimeException e) {
+                        // PathPattern.combine refuses some pairs, such as "/*.html" with "/a/**".
+                        own = new PathPatternParser().parse((own + "/" + patterns[i]).replaceAll("/+", "/"));
+                    }
                 }
-                String matchedPattern = nestPattern;
-                String[] patterns = OtherlodeEndpoints.patternsOfDispatch(attributes, nest, nestPattern);
-                nestPattern = patterns.length == 0 ? "" : patterns[0];
-                if (patterns.length > 1) {
-                    PathPatternParser parser = new PathPatternParser();
-                    PathPattern own = parser.parse(patterns[0]);
-                    for (int i = 1; i < patterns.length; i++) own = own.combine(parser.parse(patterns[i]));
-                    nestPattern = own.getPatternString();
-                }
+                String nestPattern = own instanceof String ? (String) own : ((PathPattern) own).getPatternString();
 
                 key = List.of(RESOURCE_KEY, lookupFunction, nestPattern, verb);
                 entry = OtherlodeEndpoints.lookup(MODULE, key);
                 if (entry == null) {
                     template = nestPattern + pattern.getPatternString();
-                    if (nest instanceof PathPattern && nestPattern.equals(matchedPattern)) {
+                    if (own instanceof PathPattern) {
                         try {
-                            template = ((PathPattern) nest).combine(pattern).getPatternString();
+                            template = ((PathPattern) own).combine(pattern).getPatternString();
                         } catch (RuntimeException e) {
                             // PathPattern.combine refuses some pairs, such as "/**" with "/**".
                         }
