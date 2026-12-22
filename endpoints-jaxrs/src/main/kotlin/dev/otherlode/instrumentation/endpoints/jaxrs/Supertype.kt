@@ -21,8 +21,10 @@ internal class Supertype(
     private val typeArguments: Map<String, String> = emptyMap(),
 ) {
     fun above(supertype: TypeDescription): Supertype {
-        val written = (listOfNotNull(type.superClass) + type.interfaces).firstOrNull { nameOf(it) == supertype.name }
-        if (written == null || !written.sort.isParameterized) return Supertype(supertype)
+        val written =
+            parameterized(supertype.name) { type.superClass }
+                ?: type.interfaces.let { all -> all.indices.firstNotNullOfOrNull { parameterized(supertype.name) { all[it] } } }
+                ?: return Supertype(supertype)
         val arguments = written.typeArguments.map { erased(it, typeArguments) }
         return Supertype(
             supertype,
@@ -50,6 +52,16 @@ internal class Supertype(
     }
 
     private fun parameters(method: MethodDescription): String = method.descriptor.substringBefore(')')
+
+    private fun parameterized(
+        name: String,
+        read: () -> TypeDescription.Generic?,
+    ): TypeDescription.Generic? =
+        try {
+            read()?.takeIf { it.sort.isParameterized && nameOf(it) == name }
+        } catch (_: TypePool.Resolution.NoSuchTypeException) {
+            null
+        }
 
     private fun nameOf(supertype: TypeDescription.Generic): String =
         try {
