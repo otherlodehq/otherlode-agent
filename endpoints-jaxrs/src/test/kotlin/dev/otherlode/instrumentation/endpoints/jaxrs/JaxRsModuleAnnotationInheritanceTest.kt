@@ -20,6 +20,9 @@ import net.bytebuddy.implementation.FixedValue
 import net.bytebuddy.pool.TypePool
 import java.lang.reflect.Proxy
 import java.net.URLClassLoader
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -195,6 +198,32 @@ class JaxRsModuleAnnotationInheritanceTest {
     }
 
     @Test
+    fun `an interface that annotates its parent's method again is no conflict, and two unrelated interfaces are`() {
+        val records = mutableListOf<LogRecord>()
+        val handler =
+            object : Handler() {
+                override fun publish(record: LogRecord) {
+                    records += record
+                }
+
+                override fun flush() = Unit
+
+                override fun close() = Unit
+            }
+        val logger = Logger.getLogger(JaxRsModule::class.java.name)
+        logger.addHandler(handler)
+        try {
+            assertEquals(setOf("GET" to "/narrowed"), declaredBy(NarrowedResource::class.java, jerseyPresent = true))
+            assertEquals(emptyList(), records.map { it.message })
+
+            assertEquals(setOf("GET" to "/from-interface"), declaredBy(ConflictingResource::class.java, jerseyPresent = true))
+            assertEquals(1, records.size)
+        } finally {
+            logger.removeHandler(handler)
+        }
+    }
+
+    @Test
     fun `an object in a default argument, whose type variable the class file does not declare, keeps its route`() {
         val type = AnonymousFinders().finder<String>().javaClass
         assertEquals(setOf("GET" to "/anonymous/found"), declaredBy(type, jerseyPresent = true))
@@ -308,7 +337,7 @@ class JaxRsModuleAnnotationInheritanceTest {
     @Test
     fun `an interface's class-level Path is carried when RESTEasy Reactive's server classes are on the loader`() {
         assertEquals(
-            setOf("GET" to "/api/orders/{id}", "POST" to "/api/orders"),
+            setOf("GET" to "/api/orders/{id}", "POST" to "/api/orders", "GET" to "/api/orders/{id}/audit"),
             declaredBy(ApiOrdersResource::class.java, jerseyPresent = false, loader = restEasyReactiveLoader()),
         )
     }
@@ -785,6 +814,24 @@ private interface ReadsFromInterface {
     @GET
     @Path("/from-interface")
     fun read(): String
+}
+
+private interface NarrowedFinder : Finder<String> {
+    @GET
+    @Path("/narrowed")
+    override fun find(id: String): String
+}
+
+@Path("/")
+private class NarrowedResource : NarrowedFinder {
+    override fun find(id: String): String = id
+}
+
+@Path("/")
+private class ConflictingResource :
+    ReadsFromInterface,
+    ReadsFromSuperclass {
+    override fun read(): String = "read"
 }
 
 private abstract class ReadingBase : ReadsFromSuperclass
