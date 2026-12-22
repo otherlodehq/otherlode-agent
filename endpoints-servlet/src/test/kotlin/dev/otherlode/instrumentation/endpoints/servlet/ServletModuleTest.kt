@@ -4,6 +4,7 @@ import com.example.servlet.fixture.AllVerbsServlet
 import com.example.servlet.fixture.AsyncDispatchingServlet
 import com.example.servlet.fixture.BareServlet
 import com.example.servlet.fixture.BaseGetServlet
+import com.example.servlet.fixture.DefaultService
 import com.example.servlet.fixture.DelegatingServlet
 import com.example.servlet.fixture.ErrorPageMethods
 import com.example.servlet.fixture.ErrorPageServlet
@@ -16,6 +17,7 @@ import com.example.servlet.fixture.GetOnlyErrorPageServlet
 import com.example.servlet.fixture.GetPostErrorPageServlet
 import com.example.servlet.fixture.GetPostServlet
 import com.example.servlet.fixture.GreetingServlet
+import com.example.servlet.fixture.HiddenGenericServlet
 import com.example.servlet.fixture.HiddenServiceServlet
 import com.example.servlet.fixture.IncludingServlet
 import com.example.servlet.fixture.InheritingServlet
@@ -220,16 +222,37 @@ class ServletModuleTest : ServletTestSupport() {
     }
 
     @Test
+    fun `a servlet that inherits service from an interface's default method is counted once`() {
+        container
+            .start("") {
+                servlet("inheriting", DefaultService.Inheriting(), "/default/inheriting")
+                servlet("narrowed", DefaultService.InheritingNarrowed(), "/default/narrowed")
+                servlet("plain", GetPostServlet(), "/default/plain")
+            }.use { app ->
+                for (path in listOf("/default/inheriting", "/default/narrowed", "/default/plain")) {
+                    assertEquals(200, app.send(path))
+                }
+
+                assertEquals(1, hits("*", "/default/inheriting"))
+                assertEquals(1, hits("*", "/default/narrowed"))
+                assertEquals(1, hits("GET", "/default/plain"))
+            }
+    }
+
+    @Test
     fun `a servlet whose service method is synthetic leaves the module on`() {
         container
             .start("") {
                 servlet("hidden", HiddenServiceServlet(), "/synthetic/hidden")
+                servlet("hidden-generic", HiddenGenericServlet(), "/synthetic/generic")
                 servlet("plain", GetPostServlet(), "/synthetic/plain")
             }.use { app ->
                 assertEquals(200, app.send("/synthetic/hidden"))
+                assertEquals(200, app.send("/synthetic/generic"))
                 assertEquals(200, app.send("/synthetic/plain"))
 
                 assertEquals(1, hits("GET", "/synthetic/plain"))
+                assertEquals(setOf("GET /synthetic/plain", "POST /synthetic/plain"), declared("/synthetic"))
             }
     }
 

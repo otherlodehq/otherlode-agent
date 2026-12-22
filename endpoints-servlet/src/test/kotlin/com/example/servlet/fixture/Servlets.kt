@@ -212,6 +212,17 @@ class HiddenServiceServlet : HttpServlet() {
     }
 }
 
+class HiddenGenericServlet : GenericServlet() {
+    @Deprecated("hidden", level = DeprecationLevel.HIDDEN)
+    override fun service(
+        req: ServletRequest,
+        res: ServletResponse,
+    ) {
+        res.contentType = "text/plain"
+        res.writer.write("hidden")
+    }
+}
+
 class ForwardingServlet(
     private val target: String,
 ) : HttpServlet() {
