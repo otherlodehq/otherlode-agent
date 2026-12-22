@@ -4,6 +4,8 @@ import com.example.servlet.fixture.AllVerbsServlet
 import com.example.servlet.fixture.GenericOnlyServlet
 import com.example.servlet.fixture.GetAndHeadServlet
 import com.example.servlet.fixture.GetPostServlet
+import com.example.servlet.fixture.HiddenGenericServlet
+import com.example.servlet.fixture.HiddenServiceServlet
 import com.example.servlet.fixture.InheritingServlet
 import com.example.servlet.fixture.OuterServiceServlet
 import com.example.servlet.fixture.ProtectedServiceServlet
@@ -40,6 +42,12 @@ class ServletShapesTest {
         assertEquals(listOf("GET", "POST", "PUT", "DELETE", "OPTIONS", "TRACE"), verbs(AllVerbsServlet::class.java.name))
         assertEquals(listOf("GET", "HEAD"), verbs(GetAndHeadServlet::class.java.name))
         assertEquals(listOf("GET", "POST"), verbs(InheritingServlet::class.java.name))
+    }
+
+    @Test
+    fun `a servlet whose only service method is synthetic has none to count`() {
+        assertEquals(ServletShape.NoService, shapes.of(HiddenServiceServlet::class.java.name, loader))
+        assertEquals(ServletShape.NoService, shapes.of(HiddenGenericServlet::class.java.name, loader))
     }
 
     @Test

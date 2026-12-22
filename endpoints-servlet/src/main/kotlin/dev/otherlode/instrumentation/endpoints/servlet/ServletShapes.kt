@@ -85,6 +85,7 @@ private class ClassInfo(
     val name: String,
     val superName: String?,
     val interfaces: List<String>,
+    val hidesService: Boolean,
     val methods: List<MethodInfo>,
 )
 
@@ -166,6 +167,7 @@ internal class ServletShapes {
         }
         val patch = handlerFor("doPatch")
         if (patch != null && apiDeclaresDoPatch(loader, namespace)) verbs += ServedVerb("PATCH", listOf("PATCH"), patch)
+        if (verbs.isEmpty() && chain.any { it.hidesService }) return ServletShape.NoService
         return ServletShape.Counted(entryClass, verbs)
     }
 
@@ -243,6 +245,7 @@ internal class ServletShapes {
         val stream = loader.getResourceAsStream(className.replace('.', '/') + ".class") ?: return null
         return stream.use { input ->
             val methods = ArrayList<MethodInfo>()
+            var hidesService = false
             val reader = ClassReader(input)
             reader.accept(
                 object : ClassVisitor(Opcodes.ASM9) {
@@ -253,7 +256,11 @@ internal class ServletShapes {
                         signature: String?,
                         exceptions: Array<out String>?,
                     ): MethodVisitor? {
-                        if (access and Opcodes.ACC_SYNTHETIC == 0) methods += MethodInfo(name, descriptor, access)
+                        if (access and Opcodes.ACC_SYNTHETIC == 0) {
+                            methods += MethodInfo(name, descriptor, access)
+                        } else if (name == "service") {
+                            hidesService = true
+                        }
                         return null
                     }
                 },
@@ -263,6 +270,7 @@ internal class ServletShapes {
                 reader.className.replace('/', '.'),
                 reader.superName?.replace('/', '.'),
                 reader.interfaces.map { it.replace('/', '.') },
+                hidesService,
                 methods,
             )
         }

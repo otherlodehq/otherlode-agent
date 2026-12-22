@@ -172,11 +172,18 @@ The tests run on Jersey. RESTEasy, Apache CXF and others are read by the same ru
 
 - A class with no `@Path` in effect.
 - A method that a class inherits from a superclass and doesn't override.
-- On Jersey, a method whose primitive parameter fills in a type parameter, such as Kotlin's `find(id: Long)` for `find(id: T)`. Jersey doesn't serve it.
+- An override of an annotated method that isn't public.
+- On Jersey, an override that Jersey doesn't match to the annotated method, so it doesn't serve it. Examples are Kotlin's `find(id: Long)` for `find(id: T)`, and an array or a list of a type parameter, such as `find(String[])` for `find(T[])`.
 
 ### Inherited annotations
 
-A method with no JAX-RS annotation of its own takes those of the method it overrides, even where the override narrows the return type or fills in a type parameter. The agent looks at the superclass and everything above it first, then at interfaces. If two interfaces disagree, the first one counts and the agent logs a `WARNING`. A single annotation on the method itself, even `@Produces`, turns this off.
+A method with no JAX-RS annotation of its own takes those of the method it overrides, even where the override narrows the return type or fills in a type parameter. The agent looks at the superclass and everything above it first, then at interfaces. If two interfaces disagree, the first one counts and the agent logs a `WARNING`.
+
+Some annotations on the override itself turn this off, as they do in the framework:
+
+- **On Jersey**, a verb, `@Path`, `@Produces`, `@Consumes`, or a parameter annotation such as `@PathParam`.
+- **On Quarkus REST**, a verb or `@Path`.
+- **With any other runtime**, any JAX-RS annotation on the method.
 
 A `@Path` on a superclass or interface of the class counts only where the agent finds Jersey or Quarkus REST beside it:
 
@@ -214,8 +221,7 @@ A dispatch by name, through `getNamedDispatcher`, counts nothing. On Undertow, n
 
 - **The servlets that the frameworks above run behind**, even if you turn off the framework's module: Spring MVC, Jersey, RESTEasy, CXF, Micronaut, Ktor 2 and 3, and Javalin 6 and 7.
 - **The container's own**: the default and JSP servlets of Tomcat and Jetty, Undertow's default servlet, and Quarkus's error servlet. A subclass that you write is counted.
-
-- **A servlet with no `service` method that the agent can count**, such as one that Kotlin's `@Deprecated(level = HIDDEN)` hides from callers. The agent logs a `WARNING` for up to 16 of these:
+- **A servlet with no `service` method that the agent can count**, such as one that Kotlin's `@Deprecated(level = HIDDEN)` hides from callers. The agent logs a `WARNING` for up to 16 of these, once a request reaches a servlet that it counts:
 
 ```text
 otherlode: servlet: <class> has no service method the agent can count, so it declares no endpoint
