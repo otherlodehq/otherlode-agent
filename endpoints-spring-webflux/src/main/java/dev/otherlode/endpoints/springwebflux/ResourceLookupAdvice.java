@@ -6,7 +6,6 @@ import java.util.Map;
 import net.bytebuddy.asm.Advice;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.server.PathContainer;
 import org.springframework.web.cors.reactive.CorsUtils;
 import org.springframework.web.reactive.HandlerMapping;
 import org.springframework.web.reactive.function.server.RouterFunctions;
@@ -77,25 +76,12 @@ public class ResourceLookupAdvice {
                 }
                 String matchedPattern = nestPattern;
                 String[] patterns = OtherlodeEndpoints.patternsOfDispatch(attributes, nest, nestPattern);
-                nestPattern = patterns[0];
+                nestPattern = patterns.length == 0 ? "" : patterns[0];
                 if (patterns.length > 1) {
-                    PathContainer path = ((ServerWebExchange) exchange).getRequest().getPath().pathWithinApplication();
                     PathPatternParser parser = new PathPatternParser();
-                    parser.setCaseSensitive(false);
-                    int bestFit = -1;
-                    for (String candidate : patterns) {
-                        int fit = 0;
-                        try {
-                            if (parser.parse(candidate).matchStartOfPath(path) != null) fit += 2;
-                        } catch (RuntimeException e) {
-                            // A pattern Spring refuses to parse did not match.
-                        }
-                        if (OtherlodeEndpoints.lookup(MODULE, List.of(RESOURCE_KEY, lookupFunction, candidate, verb)) != null) fit++;
-                        if (fit > bestFit) {
-                            bestFit = fit;
-                            nestPattern = candidate;
-                        }
-                    }
+                    PathPattern own = parser.parse(patterns[0]);
+                    for (int i = 1; i < patterns.length; i++) own = own.combine(parser.parse(patterns[i]));
+                    nestPattern = own.getPatternString();
                 }
 
                 key = List.of(RESOURCE_KEY, lookupFunction, nestPattern, verb);

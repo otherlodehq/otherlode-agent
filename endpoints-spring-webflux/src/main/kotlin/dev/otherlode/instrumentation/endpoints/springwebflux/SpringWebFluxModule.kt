@@ -19,6 +19,7 @@ private const val HANDLER_METHOD_MAPPING = "org.springframework.web.reactive.res
 private const val REQUEST_MAPPING_HANDLER_MAPPING = "org.springframework.web.reactive.result.method.RequestMappingInfoHandlerMapping"
 private const val URL_HANDLER_MAPPING = "org.springframework.web.reactive.handler.AbstractUrlHandlerMapping"
 private const val FUNCTION_PACKAGE = "org.springframework.web.reactive.function.server"
+private const val REQUEST_PREDICATES = "$FUNCTION_PACKAGE.RequestPredicates"
 private const val PATH_RESOURCE_LOOKUP_FUNCTION = "$FUNCTION_PACKAGE.PathResourceLookupFunction"
 private const val ROUTER_FUNCTION_MAPPING = "$FUNCTION_PACKAGE.support.RouterFunctionMapping"
 
@@ -63,6 +64,7 @@ class SpringWebFluxModule : EndpointModule {
             REQUEST_MAPPING_HANDLER_MAPPING,
             URL_HANDLER_MAPPING,
             ROUTER_FUNCTION_MAPPING,
+            REQUEST_PREDICATES,
             PATH_RESOURCE_LOOKUP_FUNCTION,
         )
 
@@ -143,6 +145,15 @@ class SpringWebFluxModule : EndpointModule {
                             named<MethodDescription>("setAttributes").and(takesArguments(3)),
                         ),
                     )
+            }
+
+            REQUEST_PREDICATES -> {
+                builder.visit(
+                    advice.hook(
+                        "$ADVICE_PACKAGE.MergePatternsAdvice",
+                        named<MethodDescription>("mergePatterns").and(takesArguments(2)),
+                    ),
+                )
             }
 
             PATH_RESOURCE_LOOKUP_FUNCTION -> {

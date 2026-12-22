@@ -13,6 +13,7 @@ class SpringWebFluxTypeNamesTest {
                 "org.springframework.web.reactive.result.method.RequestMappingInfoHandlerMapping",
                 "org.springframework.web.reactive.handler.AbstractUrlHandlerMapping",
                 "org.springframework.web.reactive.function.server.support.RouterFunctionMapping",
+                "org.springframework.web.reactive.function.server.RequestPredicates",
                 "org.springframework.web.reactive.function.server.PathResourceLookupFunction",
             ),
             SpringWebFluxModule().typeNames,

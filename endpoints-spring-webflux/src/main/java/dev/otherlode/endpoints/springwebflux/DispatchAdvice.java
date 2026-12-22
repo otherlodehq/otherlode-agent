@@ -5,7 +5,6 @@ import java.util.Map;
 import net.bytebuddy.asm.Advice;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.server.ServerWebExchange;
-import org.springframework.web.util.pattern.PathPattern;
 
 /**
  * Runs on entry to {@code DispatcherHandler.handle(ServerWebExchange)}. The attribute map stands for
@@ -21,11 +20,8 @@ public class DispatchAdvice {
     public static void onEnter(@Advice.Argument(0) ServerWebExchange exchange) {
         try {
             Map<String, Object> attributes = exchange.getAttributes();
-            Object earlier = attributes.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE);
             OtherlodeEndpoints.exchangeDispatched(
-                    attributes,
-                    earlier,
-                    earlier instanceof PathPattern ? ((PathPattern) earlier).getPatternString() : null);
+                    attributes, attributes.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE));
         } catch (Throwable t) {
             OtherlodeEndpoints.moduleFailed(MODULE, t);
         }

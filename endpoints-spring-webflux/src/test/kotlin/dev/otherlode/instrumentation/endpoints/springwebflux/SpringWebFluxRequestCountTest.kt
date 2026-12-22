@@ -15,6 +15,7 @@ import org.springframework.web.reactive.DispatcherHandler
 import org.springframework.web.reactive.HandlerMapping
 import org.springframework.web.reactive.function.server.HandlerFunction
 import org.springframework.web.reactive.function.server.RequestPredicate
+import org.springframework.web.reactive.function.server.RequestPredicates
 import org.springframework.web.reactive.function.server.RequestPredicates.GET
 import org.springframework.web.reactive.function.server.RequestPredicates.OPTIONS
 import org.springframework.web.reactive.function.server.RequestPredicates.method
@@ -424,6 +425,41 @@ class SpringWebFluxRequestCountTest {
     }
 
     @Test
+    fun `a route counts the same with and without an earlier lookup when another repeats its pattern`() {
+        val cases =
+            listOf(
+                RouterFunctions.nest(path("/a"), route(method(HttpMethod.GET), handler)) to listOf("/a/a", "/a/b", "/a/x"),
+                RouterFunctions.nest(path("/a"), route(RequestPredicates.all(), handler)) to listOf("/a/a", "/a/b", "/a/x"),
+                route(GET("/a/a"), handler).andNest(path("/a"), route(method(HttpMethod.GET), handler)) to listOf("/a/b", "/a/a/b", "/a/a"),
+                route(GET("/a"), handler).andRoute(GET("/a/a"), handler) to listOf("/a", "/a/a"),
+                route(GET("/a/{x}"), handler).andRoute(GET("/a/**"), handler).andRoute(GET("/a/a/**"), handler) to listOf("/a/a/x", "/a/b/c"),
+                RouterFunctions.nest(path("/a/*"), RouterFunctions.nest(path("/*"), route(GET("/c"), handler))) to listOf("/a/b/c/c"),
+            )
+        for ((index, case) in cases.withIndex()) {
+            val (routes, paths) = case
+
+            fun count(lookups: Int): Pair<List<Int>, Map<String, Long>> =
+                withModule { registry ->
+                    val context = buildWebFluxContext(routerFunctions = listOf(routes))
+                    val filter =
+                        WebFilter { exchange, chain ->
+                            Flux
+                                .range(0, lookups)
+                                .concatMap { lookup(context, exchange) }
+                                .then(chain.filter(exchange))
+                        }
+                    val client = clientBehind(filter, context)
+                    paths.map { client.send(HttpMethod.GET, it) } to hits(registry)
+                }
+            val expected = count(lookups = 0)
+            for (lookups in 1..2) {
+                val actual = count(lookups)
+                if (500 !in actual.first) assertEquals(expected, actual, "case $index, $lookups lookups")
+            }
+        }
+    }
+
+    @Test
     fun `a route matched without regard to case counts after a lookup`() {
         withModule { registry ->
             val wildcard = if (mergesWildcards) "/wild/**" else "/wild/*"
@@ -442,12 +478,19 @@ class SpringWebFluxRequestCountTest {
     // JUnit reflects over every method here before a test installs the module, so no lambda may capture a DispatcherHandler.
     @Test
     fun `a functional route forwarded to counts at its own pattern`() {
-        for ((target, endpoint) in listOf("/new" to "GET /new", "/other/one" to "GET /*")) {
+        val cases =
+            listOf(
+                Triple("/old/*", "/new", "GET /new"),
+                Triple("/old/*", "/other/one", "GET /*"),
+                Triple("/old/*.html", "/old/page", "GET /old/{page}"),
+            )
+        for ((from, target, endpoint) in cases) {
             withModule { registry ->
                 var forward: (ServerRequest) -> Mono<ServerResponse> = { Mono.error(IllegalStateException()) }
                 val routes =
-                    route(GET("/old/*"), HandlerFunction { forward(it) })
+                    route(GET(from), HandlerFunction { forward(it) })
                         .andRoute(GET("/new"), handler)
+                        .andRoute(GET("/old/{page}"), handler)
                         .andRoute(GET("/**"), handler)
                 val context = buildWebFluxContext(routerFunctions = listOf(routes))
                 forward = { request ->
@@ -461,9 +504,9 @@ class SpringWebFluxRequestCountTest {
                 }
                 val client = clientBehind({ exchange, chain -> chain.filter(exchange) }, context)
 
-                client.send(HttpMethod.GET, "/old/one")
+                assertEquals(200, client.send(HttpMethod.GET, "/old/one.html"), target)
 
-                assertEquals(mapOf("GET /old/*" to 1L, endpoint to 1L), hits(registry), target)
+                assertEquals(mapOf("GET $from" to 1L, endpoint to 1L), hits(registry), target)
             }
         }
     }

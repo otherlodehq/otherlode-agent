@@ -10,7 +10,6 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -732,25 +731,48 @@ public final class OtherlodeEndpoints {
 
     private static final class ExchangeDispatch {
         final WeakReference<Object> earlier;
-        final String earlierPattern;
+        final PatternMerge earlierMerge;
         volatile Object matched;
 
-        ExchangeDispatch(Object earlier, String earlierPattern) {
-            this.earlier = new WeakReference<>(earlier);
-            this.earlierPattern = earlierPattern;
+        ExchangeDispatch(Object earlier) {
+            this.earlier = earlier == null ? null : new WeakReference<>(earlier);
+            this.earlierMerge = earlier == null ? null : PATTERN_MERGES.get(earlier);
         }
     }
 
     private static final RequestTable<ExchangeDispatch> EXCHANGES = new RequestTable<>();
 
+    private static final class PatternMerge {
+        final PatternMerge before;
+        final WeakReference<Object> front;
+        final String frontPattern;
+        final String pattern;
+
+        PatternMerge(Object front, String frontPattern, String pattern) {
+            this.before = PATTERN_MERGES.get(front);
+            this.front = new WeakReference<>(front);
+            this.frontPattern = frontPattern;
+            this.pattern = pattern;
+        }
+    }
+
+    private static final RequestTable<PatternMerge> PATTERN_MERGES = new RequestTable<>();
+
     /**
      * A dispatcher received {@code exchange} and will look for its handler, on any thread. Forgets an
-     * earlier match for it. {@code earlier} is the pattern an earlier lookup left on it, written {@code
-     * earlierPattern}, or both are null. Holds {@code exchange} and {@code earlier} weakly and compares
-     * them by identity.
+     * earlier match for it. {@code earlier} is the pattern an earlier lookup left on it, or null. Holds both
+     * weakly and compares them by identity.
      */
-    public static void exchangeDispatched(Object exchange, Object earlier, String earlierPattern) {
-        EXCHANGES.put(exchange, new ExchangeDispatch(earlier, earlierPattern));
+    public static void exchangeDispatched(Object exchange, Object earlier) {
+        EXCHANGES.put(exchange, new ExchangeDispatch(earlier));
+    }
+
+    /**
+     * A lookup matched {@code pattern} behind {@code front}, and {@code merged} is a new object that stands for
+     * the two. Holds {@code front} and {@code merged} weakly and compares them by identity.
+     */
+    public static void patternsMerged(Object front, String frontPattern, String pattern, Object merged) {
+        PATTERN_MERGES.put(merged, new PatternMerge(front, frontPattern, pattern));
     }
 
     /** Whether {@code exchange} is between {@link #exchangeDispatched} and {@link #exchangeHandled}. */
@@ -759,22 +781,28 @@ public final class OtherlodeEndpoints {
     }
 
     /**
-     * The path patterns that the dispatcher's own lookup of {@code exchange} can have matched, the likelier
-     * first, when it left {@code pattern}, written {@code merged}, on the exchange. Spring puts the earlier
-     * pattern in front of the matched one, without a trailing wildcard. One element is certain, and an empty
-     * one means that the lookup matched no path pattern.
+     * The patterns the dispatcher's own lookup of {@code exchange} matched, the outermost first, when it left
+     * {@code merged}, written {@code mergedPattern}, on the exchange. Leaves out what an earlier lookup matched.
+     * Empty when the dispatcher's lookup matched none.
      */
-    public static String[] patternsOfDispatch(Object exchange, Object pattern, String merged) {
+    public static String[] patternsOfDispatch(Object exchange, Object merged, String mergedPattern) {
         ExchangeDispatch dispatch = EXCHANGES.get(exchange);
-        if (dispatch == null || dispatch.earlierPattern == null) return new String[] {merged};
-        if (dispatch.earlier.get() == pattern) return new String[] {""};
-        String earlier = dispatch.earlierPattern;
-        Set<String> patterns = new LinkedHashSet<>();
-        patterns.add(merged);
-        for (String front : new String[] {earlier, earlier.replaceFirst("/\\*{1,2}$", "")}) {
-            if (!merged.startsWith(front)) continue;
-            String rest = merged.substring(front.length());
-            patterns.add(rest.startsWith("/") ? rest : "/" + rest);
+        if (dispatch == null || dispatch.earlier == null) return new String[] {mergedPattern};
+        Object earlier = dispatch.earlier.get();
+        if (merged == earlier) return new String[0];
+        PatternMerge merge = PATTERN_MERGES.get(merged);
+        if (merge == null) return new String[] {mergedPattern};
+        Deque<String> patterns = new ArrayDeque<>();
+        while (true) {
+            patterns.addFirst(merge.pattern);
+            Object front = merge.front.get();
+            if (front != null && front == earlier) break;
+            if (merge.before == null) {
+                patterns.addFirst(merge.frontPattern);
+                break;
+            }
+            if (merge.before == dispatch.earlierMerge) break;
+            merge = merge.before;
         }
         return patterns.toArray(new String[0]);
     }

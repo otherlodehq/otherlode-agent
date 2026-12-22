@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import net.bytebuddy.asm.Advice;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.server.PathContainer;
 import org.springframework.web.cors.reactive.CorsUtils;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerRequest;
@@ -64,30 +63,15 @@ public class SetAttributesAdvice {
                             ? (String) patternValue
                             : ((PathPattern) patternValue).getPatternString();
             String[] patterns = OtherlodeEndpoints.patternsOfDispatch(attributes, patternValue, merged);
+            if (patterns.length == 0) return;
             String pattern = patterns[0];
-            String verb = httpMethod == null ? "*" : httpMethod.name();
             if (patterns.length > 1) {
-                PathContainer path = request.exchange().getRequest().getPath().pathWithinApplication();
                 PathPatternParser parser = new PathPatternParser();
-                parser.setCaseSensitive(false);
-                int bestFit = -1;
-                for (String candidate : patterns) {
-                    int fit = 0;
-                    try {
-                        if (parser.parse(candidate).matches(path)) fit += 2;
-                    } catch (RuntimeException e) {
-                        // A pattern Spring refuses to parse did not match.
-                    }
-                    if (OtherlodeEndpoints.lookup(MODULE, List.of(FUNCTIONAL_KEY, candidate, verb)) != null
-                            || OtherlodeEndpoints.lookup(MODULE, List.of(FUNCTIONAL_KEY, candidate, "*")) != null
-                            || OtherlodeEndpoints.lookup(MODULE, List.of(PREDICATE_RESOURCE_KEY, candidate, verb)) != null) fit++;
-                    if (fit > bestFit) {
-                        bestFit = fit;
-                        pattern = candidate;
-                    }
-                }
+                PathPattern own = parser.parse(patterns[0]);
+                for (int i = 1; i < patterns.length; i++) own = own.combine(parser.parse(patterns[i]));
+                pattern = own.getPatternString();
             }
-            if (pattern.isEmpty()) return;
+            String verb = httpMethod == null ? "*" : httpMethod.name();
 
             if (RESOURCE_HANDLER_FUNCTION.equals(handlerFunction.getClass().getName())) {
                 Object resource = OtherlodeEndpoints.lookup(MODULE, List.of(PREDICATE_RESOURCE_KEY, pattern, verb));
