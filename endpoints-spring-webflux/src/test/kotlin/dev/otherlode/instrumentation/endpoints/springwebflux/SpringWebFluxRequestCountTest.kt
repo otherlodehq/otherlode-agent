@@ -2,6 +2,8 @@ package dev.otherlode.instrumentation.endpoints.springwebflux
 
 import dev.otherlode.export.EndpointDiscoverySource
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.springframework.context.ApplicationContext
+import org.springframework.core.annotation.AnnotationAwareOrderComparator
 import org.springframework.core.io.FileUrlResource
 import org.springframework.core.io.Resource
 import org.springframework.http.HttpMethod
@@ -9,6 +11,7 @@ import org.springframework.http.server.reactive.ContextPathCompositeHandler
 import org.springframework.mock.web.reactive.function.server.MockServerRequest
 import org.springframework.test.web.reactive.server.HttpHandlerConnector
 import org.springframework.test.web.reactive.server.WebTestClient
+import org.springframework.web.reactive.HandlerMapping
 import org.springframework.web.reactive.function.server.HandlerFunction
 import org.springframework.web.reactive.function.server.RequestPredicate
 import org.springframework.web.reactive.function.server.RequestPredicates.GET
@@ -21,7 +24,10 @@ import org.springframework.web.reactive.function.server.RouterFunctions.resource
 import org.springframework.web.reactive.function.server.RouterFunctions.route
 import org.springframework.web.reactive.function.server.ServerRequest
 import org.springframework.web.reactive.function.server.ServerResponse
+import org.springframework.web.server.ServerWebExchange
+import org.springframework.web.server.WebFilter
 import org.springframework.web.server.adapter.WebHttpHandlerBuilder
+import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import java.net.URI
 import java.nio.file.Files
@@ -39,6 +45,14 @@ class SpringWebFluxRequestCountTest {
         routerFunctions: List<RouterFunction<*>> = emptyList(),
         urlMap: Map<String, Any> = emptyMap(),
     ): WebTestClient = WebTestClient.bindToApplicationContext(buildWebFluxContext(controllers, routerFunctions, urlMap)).build()
+
+    private fun clientBehind(
+        filter: WebFilter,
+        context: ApplicationContext,
+    ): WebTestClient {
+        val httpHandler = WebHttpHandlerBuilder.applicationContext(context).filter(filter).build()
+        return WebTestClient.bindToServer(HttpHandlerConnector(httpHandler)).baseUrl("http://localhost").build()
+    }
 
     @Test
     fun `a non-standard method on an undeclared functional route counts under any verb`() {
@@ -306,6 +320,95 @@ class SpringWebFluxRequestCountTest {
                 .block()
 
             assertTrue(registry.disabledModules().isEmpty(), "disabled: ${registry.disabledModules()}")
+        }
+    }
+
+    private class Route(
+        val name: String,
+        val path: String,
+        val endpoint: String,
+    )
+
+    private val routes =
+        listOf(
+            Route("annotated", "/checkout/42", "GET /checkout/{id}"),
+            Route("URL-mapped", "/legacy/old", "* /legacy/old"),
+            Route("functional", "/fn/plain", "GET /fn/plain"),
+            Route("resources", "/files/app.js", "GET /files/*"),
+            Route("nested", "/nest/plain", "GET /nest/plain"),
+            Route("nested resources", "/nest/files/app.js", "GET /nest/files/*"),
+        )
+
+    private fun contextWithEveryKind(location: Resource = directoryResource(staticDirectory())) =
+        buildWebFluxContext(
+            controllers = listOf(TestController::class.java),
+            routerFunctions =
+                listOf(
+                    route(GET("/fn/plain"), handler)
+                        .and(resources("/files/**", location))
+                        .andNest(path("/nest"), route(GET("/plain"), handler).and(resources("/files/**", location))),
+                ),
+            urlMap = mapOf("/legacy/old" to urlMappedWebHandler()),
+        )
+
+    @Test
+    fun `a request counts once when a filter looks its route up first, and a lookup alone is no call`() {
+        for (route in routes) {
+            withModule { registry ->
+                val context = contextWithEveryKind()
+                var goOn = false
+
+                fun lookup(exchange: ServerWebExchange): Mono<Void> =
+                    Flux
+                        .fromIterable(context.getBeansOfType(HandlerMapping::class.java).values.sortedWith(AnnotationAwareOrderComparator.INSTANCE))
+                        .concatMap { it.getHandler(exchange) }
+                        .next()
+                        .then()
+                val filter =
+                    WebFilter { exchange, chain ->
+                        val lookups = lookup(exchange).then(lookup(exchange))
+                        if (goOn) lookups.then(chain.filter(exchange)) else lookups
+                    }
+                val client = clientBehind(filter, context)
+
+                client.send(HttpMethod.GET, route.path)
+                assertEquals(emptyMap(), hits(registry), "${route.name}: the lookups alone")
+                goOn = true
+                assertEquals(200, client.send(HttpMethod.GET, route.path))
+
+                assertEquals(mapOf(route.endpoint to 1L), hits(registry), route.name)
+            }
+        }
+    }
+
+    @Test
+    fun `an exchange a filter decorates counts once`() {
+        for (route in routes) {
+            withModule { registry ->
+                val filter = WebFilter { exchange, chain -> chain.filter(exchange.mutate().request(exchange.request).build()) }
+                val client = clientBehind(filter, contextWithEveryKind())
+
+                client.send(HttpMethod.GET, route.path)
+
+                assertEquals(mapOf(route.endpoint to 1L), hits(registry), route.name)
+            }
+        }
+    }
+
+    @Test
+    fun `a resources route served without the dispatcher counts once per served request`() {
+        withModule { registry ->
+            val routes = route(GET("/other"), handler).andOther(resources("/files/**", directoryResource(staticDirectory())))
+            val client =
+                WebTestClient
+                    .bindToServer(HttpHandlerConnector(RouterFunctions.toHttpHandler(routes)))
+                    .baseUrl("http://localhost")
+                    .build()
+
+            client.send(HttpMethod.GET, "/files/app.js")
+            client.send(HttpMethod.GET, "/files/missing.js")
+
+            assertEquals(mapOf("GET /files/*" to 1L), hits(registry))
         }
     }
 

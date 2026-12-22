@@ -2,12 +2,14 @@ package dev.otherlode.bootstrap;
 
 import java.lang.System.Logger.Level;
 import java.lang.invoke.MethodHandleInfo;
+import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -578,6 +580,201 @@ public final class OtherlodeEndpoints {
         }
     }
 
+    private static final class RequestKey extends WeakReference<Object> {
+        private final int hash;
+
+        RequestKey(Object request, ReferenceQueue<Object> collected) {
+            super(request, collected);
+            hash = System.identityHashCode(request);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof RequestKey)) return false;
+            Object mine = get();
+            return mine != null && mine == ((RequestKey) other).get();
+        }
+    }
+
+    private static final class RequestTable<V> {
+        private final ConcurrentHashMap<RequestKey, V> values = new ConcurrentHashMap<>();
+        private final ReferenceQueue<Object> collected = new ReferenceQueue<>();
+
+        V get(Object request) {
+            return values.get(new RequestKey(request, null));
+        }
+
+        void put(Object request, V value) {
+            for (Object key = collected.poll(); key != null; key = collected.poll()) values.remove(key);
+            values.put(new RequestKey(request, collected), value);
+        }
+
+        V remove(Object request) {
+            return values.remove(new RequestKey(request, null));
+        }
+    }
+
+    /** One run of a dispatcher on the thread that opened it, from {@link #enterDispatch} to {@link #exitDispatch}. */
+    public static final class Dispatch {
+        private final Dispatch outer;
+        private final Object request;
+        private final boolean resumed;
+        private Object matched;
+        private Object counted;
+        private boolean asked;
+        private boolean chosen;
+
+        Dispatch(Dispatch outer, Object request, boolean resumed) {
+            this.outer = outer;
+            this.request = request;
+            this.resumed = resumed;
+        }
+
+        private void count(Object entry) {
+            if (entry == null) return;
+            counted = entry;
+            if (resumed && request != null) {
+                Set<Object> before = COUNTED_BEFORE_SUSPENDING.get(request);
+                if (before != null && before.contains(entry)) return;
+            }
+            hit(entry);
+        }
+    }
+
+    private static final ThreadLocal<Dispatch> DISPATCH = new ThreadLocal<>();
+    private static final RequestTable<Set<Object>> COUNTED_BEFORE_SUSPENDING = new RequestTable<>();
+
+    /**
+     * Opens a dispatch on this thread, inside any already open. {@code request} is an object that stays
+     * the same through every dispatch of one request, or null, and is held weakly after the dispatch.
+     * With {@code resumed} true, an endpoint an earlier suspended dispatch of {@code request} counted is
+     * not counted again. The caller passes the result to {@link #exitDispatch}, also when its own work
+     * throws.
+     */
+    public static Dispatch enterDispatch(Object request, boolean resumed) {
+        Dispatch dispatch = new Dispatch(DISPATCH.get(), request, resumed);
+        DISPATCH.set(dispatch);
+        return dispatch;
+    }
+
+    /** Whether a dispatch is open on this thread and has not chosen its handler, so that a route match can be its own. */
+    public static boolean isChoosingHandler() {
+        Dispatch dispatch = DISPATCH.get();
+        return dispatch != null && !dispatch.chosen;
+    }
+
+    /** The dispatcher starts to look for a handler. Forgets any match before this. A no-op with no dispatch open. */
+    public static void choosingHandler() {
+        Dispatch dispatch = DISPATCH.get();
+        if (dispatch == null || dispatch.chosen) return;
+        dispatch.asked = true;
+        dispatch.matched = null;
+    }
+
+    /**
+     * Remembers {@code entry} as the endpoint the innermost dispatch on this thread matched. Counts
+     * nothing, and does nothing once that dispatch has chosen its handler.
+     */
+    public static void routeMatched(Object entry) {
+        Dispatch dispatch = DISPATCH.get();
+        if (dispatch == null || dispatch.chosen) return;
+        if (dispatch.asked || dispatch.matched == null) dispatch.matched = entry;
+    }
+
+    /** The dispatcher has looked for a handler. Counts the endpoint matched since {@link #choosingHandler} when it found one. */
+    public static void handlerChosen(boolean found) {
+        Dispatch dispatch = DISPATCH.get();
+        if (dispatch == null || dispatch.chosen) return;
+        dispatch.chosen = true;
+        if (found) dispatch.count(dispatch.matched);
+    }
+
+    /** Counts {@code entry} for the innermost dispatch on this thread, or as {@link #hit} does with none open. */
+    public static void hitInDispatch(Object entry) {
+        Dispatch dispatch = DISPATCH.get();
+        if (dispatch == null) {
+            hit(entry);
+        } else {
+            dispatch.count(entry);
+        }
+    }
+
+    /**
+     * Closes {@code dispatch}. {@code suspended} says that its request will be dispatched again to finish.
+     * A dispatch that never called {@link #choosingHandler} counts the first endpoint it matched.
+     */
+    public static void exitDispatch(Dispatch dispatch, boolean suspended) {
+        if (dispatch.outer == null) {
+            DISPATCH.remove();
+        } else {
+            DISPATCH.set(dispatch.outer);
+        }
+        if (!dispatch.asked && !dispatch.chosen) dispatch.count(dispatch.matched);
+        if (!suspended || dispatch.request == null || dispatch.counted == null) return;
+        Set<Object> counted = COUNTED_BEFORE_SUSPENDING.get(dispatch.request);
+        if (counted == null) {
+            counted = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+            COUNTED_BEFORE_SUSPENDING.put(dispatch.request, counted);
+        }
+        counted.add(dispatch.counted);
+    }
+
+    private static final class ExchangeDispatch {
+        final String earlierPattern;
+        volatile Object matched;
+
+        ExchangeDispatch(String earlierPattern) {
+            this.earlierPattern = earlierPattern;
+        }
+    }
+
+    private static final RequestTable<ExchangeDispatch> EXCHANGES = new RequestTable<>();
+
+    /**
+     * A dispatcher received {@code exchange} and will look for its handler, on any thread. Forgets an
+     * earlier match for it. Holds {@code exchange} weakly and compares it by identity. {@code
+     * earlierPattern} is the pattern an earlier lookup left on it, or null.
+     */
+    public static void exchangeDispatched(Object exchange, String earlierPattern) {
+        EXCHANGES.put(exchange, new ExchangeDispatch(earlierPattern));
+    }
+
+    /** Whether {@code exchange} is between {@link #exchangeDispatched} and {@link #exchangeHandled}. */
+    public static boolean isExchangeDispatched(Object exchange) {
+        return EXCHANGES.get(exchange) != null;
+    }
+
+    /**
+     * {@code pattern} without the earlier pattern {@link #exchangeDispatched} was given, when it starts
+     * with one. A null {@code pattern} gives null.
+     */
+    public static String patternOfDispatch(Object exchange, String pattern) {
+        ExchangeDispatch dispatch = EXCHANGES.get(exchange);
+        if (pattern == null || dispatch == null || dispatch.earlierPattern == null) return pattern;
+        return pattern.startsWith(dispatch.earlierPattern) ? pattern.substring(dispatch.earlierPattern.length()) : pattern;
+    }
+
+    /**
+     * Remembers {@code entry} as the endpoint {@code exchange} matched. Counts nothing, and does nothing
+     * unless {@link #isExchangeDispatched} holds.
+     */
+    public static void exchangeMatched(Object exchange, Object entry) {
+        ExchangeDispatch dispatch = EXCHANGES.get(exchange);
+        if (dispatch != null && entry != null) dispatch.matched = entry;
+    }
+
+    /** The dispatcher found a handler for {@code exchange}. Counts the endpoint matched last. */
+    public static void exchangeHandled(Object exchange) {
+        ExchangeDispatch dispatch = EXCHANGES.remove(exchange);
+        if (dispatch != null) hit(dispatch.matched);
+    }
+
     private static final ThreadLocal<WeakReference<Object>> RESOURCE_SERVED = new ThreadLocal<>();
 
     /**
@@ -601,27 +798,32 @@ public final class OtherlodeEndpoints {
 
     /**
      * Returns a consumer to run on each resource a reactive resources route emits. It marks {@code
-     * exchange} through {@link #resourceServed}, then counts a hit on {@code entry}. A null {@code
-     * entry} means the endpoint is not yet known, so the consumer looks {@code key} up and records a
-     * dispatch under {@code verb} and {@code template} if that finds nothing. A null {@code key}
-     * means the request is no call, such as a preflight, and counts nothing. The consumer never throws.
+     * exchange} through {@link #resourceServed}, then passes {@code entry} to {@link #exchangeMatched}
+     * under {@code dispatched}. With {@code dispatched} null, no dispatcher follows and it counts a hit
+     * on {@code entry} instead. A null {@code entry} means the endpoint is not yet known, so the consumer
+     * looks {@code key} up and records a dispatch under {@code verb} and {@code template} if that finds
+     * nothing. A null {@code key} means the request is no call, such as a preflight, and counts nothing.
+     * The consumer never throws.
      */
     public static Consumer<Object> resourceEmitted(
-            String module, Object exchange, Object entry, Object key, String verb, String template) {
-        return new ResourceEmitted(module, exchange, entry, key, verb, template);
+            String module, Object exchange, Object dispatched, Object entry, Object key, String verb, String template) {
+        return new ResourceEmitted(module, exchange, dispatched, entry, key, verb, template);
     }
 
     private static final class ResourceEmitted implements Consumer<Object> {
         private final String module;
         private final Object exchange;
+        private final Object dispatched;
         private final Object entry;
         private final Object key;
         private final String verb;
         private final String template;
 
-        ResourceEmitted(String module, Object exchange, Object entry, Object key, String verb, String template) {
+        ResourceEmitted(
+                String module, Object exchange, Object dispatched, Object entry, Object key, String verb, String template) {
             this.module = module;
             this.exchange = exchange;
+            this.dispatched = dispatched;
             this.entry = entry;
             this.key = key;
             this.verb = verb;
@@ -633,10 +835,15 @@ public final class OtherlodeEndpoints {
             try {
                 resourceServed(exchange);
                 if (key == null) return;
+                if (dispatched != null && !isExchangeDispatched(dispatched)) return;
                 Object target = entry;
                 if (target == null) target = lookup(module, key);
                 if (target == null) target = recordDispatch(module, key, verb, template, null, null);
-                hit(target);
+                if (dispatched == null) {
+                    hit(target);
+                } else {
+                    exchangeMatched(dispatched, target);
+                }
             } catch (Throwable t) {
                 logDelegateFailure(module, "resourceEmitted", t);
             }

@@ -16,7 +16,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class HttpExporterRetryAfterTest {
+open class HttpExporterRetryAfterTest {
+    protected open fun transport(): Lazy<HttpTransport> = lazy { JdkHttpTransport(Duration.ofSeconds(10)) }
+
     private var server: HttpServer? = null
     private val requestCount = AtomicInteger(0)
 
@@ -41,6 +43,7 @@ class HttpExporterRetryAfterTest {
     private fun exporterFor(endpoint: String) =
         HttpExporter(
             endpoint = endpoint,
+            transport = transport(),
             maxAttempts = 5,
             initialBackoff = Duration.ofMillis(1),
             maxBackoff = Duration.ofMillis(10),

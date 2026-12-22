@@ -8,6 +8,7 @@ class SpringWebFluxTypeNamesTest {
     fun `the module names the classes it hooks`() {
         assertEquals(
             setOf(
+                "org.springframework.web.reactive.DispatcherHandler",
                 "org.springframework.web.reactive.result.method.AbstractHandlerMethodMapping",
                 "org.springframework.web.reactive.result.method.RequestMappingInfoHandlerMapping",
                 "org.springframework.web.reactive.handler.AbstractUrlHandlerMapping",

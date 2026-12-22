@@ -12,7 +12,9 @@ import kotlin.test.assertEquals
 import java.util.logging.Level as JulLevel
 import java.util.logging.Logger as JulLogger
 
-class IngestNoticesTest {
+open class IngestNoticesTest {
+    protected open fun transport(): Lazy<HttpTransport> = lazy { JdkHttpTransport(Duration.ofSeconds(10)) }
+
     private var server: HttpServer? = null
     private var clock = 0L
     private val notices = IngestNotices { clock }
@@ -49,7 +51,7 @@ class IngestNoticesTest {
     private fun exporterFor(
         endpoint: String,
         limiter: IngestNotices = notices,
-    ) = HttpExporter(endpoint = endpoint, maxAttempts = 1, initialBackoff = Duration.ofMillis(1), notices = limiter)
+    ) = HttpExporter(endpoint = endpoint, transport = transport(), maxAttempts = 1, initialBackoff = Duration.ofMillis(1), notices = limiter)
 
     private val retained = mutableListOf<JulLogger>()
 

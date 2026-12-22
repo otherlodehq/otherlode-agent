@@ -100,6 +100,18 @@ class ShutdownEndToEndTest {
     }
 
     @Test
+    fun `the final flush waits 18 seconds for a shutdown hook that takes longer`() {
+        app.compile("shutdowntest/App.java" to APP_SOURCE)
+        AnsweringCollector().use { collector ->
+            val run = app.run("$PACKAGE.App", options(collector.endpoint), "25000")
+
+            val final = collector.deltas.single { it.batch.finalFlush }
+            val waited = final.atMillis - checkNotNull(run.mainDoneAtMillis) { "main printed no end time. Output:\n${run.output}" }
+            assertTrue(waited in 17_500..23_000, "waited $waited ms. Output:\n${run.output}")
+        }
+    }
+
+    @Test
     fun `with no application hook and a collector that never answers, shutdown ends by the 28 second deadline`() {
         app.compile("shutdowntest/App.java" to APP_SOURCE)
         BlackholeCollector().use { collector ->

@@ -4,6 +4,8 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.w3c.dom.Element
 import java.nio.ByteBuffer
 import java.time.Duration
+import java.util.jar.JarFile
+import java.util.jar.Manifest
 import java.util.zip.CRC32
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -225,6 +227,8 @@ val bundledLicensesDir = layout.projectDirectory.dir("licenses")
 val bundledLicenseEntries =
     fileTree(bundledLicensesDir).files.map { it.relativeTo(bundledLicensesDir.asFile).invariantSeparatorsPath }.sorted()
 
+val agentMainClass = "dev.otherlode.Agent"
+
 val verifyAgentJar by tasks.registering {
     dependsOn(tasks.shadowJar)
     val jarFile = tasks.shadowJar.flatMap { it.archiveFile }
@@ -238,6 +242,11 @@ val verifyAgentJar by tasks.registering {
                     .asSequence()
                     .map { it.name }
                     .toList()
+            val manifest = Manifest(zip.getInputStream(zip.getEntry(JarFile.MANIFEST_NAME))).mainAttributes
+            check(manifest.getValue("Premain-Class") == agentMainClass) { "agent jar's manifest does not name $agentMainClass as Premain-Class" }
+            check(listOf("Agent-Class", "Launcher-Agent-Class").none { manifest.getValue(it) != null }) {
+                "agent jar's manifest lets the agent attach to a running JVM, where it would miss every class already loaded"
+            }
             check(bootstrapResourcePath in names) {
                 "agent jar is missing the embedded bootstrap holder at $bootstrapResourcePath"
             }
@@ -814,7 +823,6 @@ sourceSets.test {
     runtimeClasspath += sourceSets["jmh"].output
 }
 
-val agentMainClass = "dev.otherlode.Agent"
 
 // Without its own classifier this jar would overwrite the shaded agent jar at the same path, and
 // disabling the task breaks `project(":")` consumers such as the demo.

@@ -550,7 +550,7 @@ class OtherlodeEndpointsSeamTest {
         OtherlodeEndpoints.install(resolver.asResolver() as OtherlodeEndpoints.Resolver)
         val module = uniqueModule("resource-emitted")
         val exchange = Any()
-        val consumer = OtherlodeEndpoints.resourceEmitted(module, exchange, null, "resource-key", "GET", "/assets/*")
+        val consumer = OtherlodeEndpoints.resourceEmitted(module, exchange, null, null, "resource-key", "GET", "/assets/*")
 
         assertTrue(resolver.dispatchCalls.isEmpty(), "building the consumer records nothing")
         assertFalse(OtherlodeEndpoints.takeResourceServed(exchange))
@@ -575,9 +575,9 @@ class OtherlodeEndpointsSeamTest {
         val refused = Any()
         val entry = "an-entry"
 
-        OtherlodeEndpoints.resourceEmitted(module, counted, entry, "resource-key", "GET", null).accept(Any())
+        OtherlodeEndpoints.resourceEmitted(module, counted, null, entry, "resource-key", "GET", null).accept(Any())
         assertTrue(OtherlodeEndpoints.takeResourceServed(counted))
-        OtherlodeEndpoints.resourceEmitted(module, refused, null, null, null, null).accept(Any())
+        OtherlodeEndpoints.resourceEmitted(module, refused, null, null, null, null, null).accept(Any())
         assertTrue(OtherlodeEndpoints.takeResourceServed(refused), "a request that is no call is still marked")
 
         assertTrue(resolver.dispatchCalls.isEmpty(), "a given entry is never recorded again")
@@ -593,7 +593,7 @@ class OtherlodeEndpointsSeamTest {
             resolverProxy { _, _ -> throw IllegalStateException("resolver boom") } as OtherlodeEndpoints.Resolver,
         )
 
-        OtherlodeEndpoints.resourceEmitted(module, exchange, null, "resource-key", "GET", "/x").accept(Any())
+        OtherlodeEndpoints.resourceEmitted(module, exchange, null, null, "resource-key", "GET", "/x").accept(Any())
 
         assertTrue(OtherlodeEndpoints.takeResourceServed(exchange))
     }

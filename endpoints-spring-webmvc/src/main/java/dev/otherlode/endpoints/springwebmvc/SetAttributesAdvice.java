@@ -3,7 +3,6 @@ package dev.otherlode.endpoints.springwebmvc;
 import dev.otherlode.bootstrap.OtherlodeEndpoints;
 import java.lang.reflect.Method;
 import java.util.List;
-import javax.servlet.DispatcherType;
 import javax.servlet.http.HttpServletRequest;
 import net.bytebuddy.asm.Advice;
 import org.springframework.http.HttpMethod;
@@ -14,13 +13,13 @@ import org.springframework.web.util.pattern.PathPattern;
 /**
  * Runs on entry to {@code RouterFunctionMapping.setAttributes(HttpServletRequest, ServerRequest,
  * HandlerFunction)}, where functional routing has matched a request to a route and is about to hand
- * it to the handler.
+ * it to the handler. The advice passes that route to {@link OtherlodeEndpoints#routeMatched}.
  *
  * <p>The advice compiles against the {@code javax} servlet types, and the module binds it to the
- * {@code jakarta} ones, by prefix, when the woven method takes them. An introspector lookup, an
- * async redispatch and a CORS preflight are no call. {@link ResourceLookupAdvice} counts a request
- * a {@code resources(pattern, location)} route matched, and this advice does not. This advice
- * counts a {@code resources(predicate, resource)} route under its own key.
+ * {@code jakarta} ones, by prefix, when the woven method takes them. A lookup the dispatcher did not
+ * make, and a CORS preflight, pass nothing. {@link ResourceLookupAdvice} covers a request a {@code
+ * resources(pattern, location)} route matched, and this advice does not. This advice looks up a
+ * {@code resources(predicate, resource)} route under its own key.
  *
  * <p>The dispatch key is {@code List.of("fn", pattern, verb)} and must match the key in {@code
  * SpringWebMvcModule.declare}. A second lookup with verb {@code "*"} covers a route declared as
@@ -33,9 +32,6 @@ public class SetAttributesAdvice {
     private static final String MODULE = "spring-webmvc";
     private static final String FUNCTIONAL_KEY = "fn";
     private static final String PREDICATE_RESOURCE_KEY = "fnrespred";
-    private static final String INTROSPECTOR_REQUEST =
-            "org.springframework.web.servlet.handler.HandlerMappingIntrospector$AttributesPreservingRequest";
-    private static final String DISPATCHER_CONTEXT = "org.springframework.web.servlet.DispatcherServlet.CONTEXT";
     private static final String RESOURCE_HANDLER_FUNCTION = "org.springframework.web.servlet.function.ResourceHandlerFunction";
     private static final String ROUTER_DSL = "org.springframework.web.servlet.function.RouterFunctionDsl";
     private static final String HANDLE_DESCRIPTOR =
@@ -50,12 +46,7 @@ public class SetAttributesAdvice {
             @Advice.Argument(2) Object handlerFunction) {
         try {
             boolean resourceServed = OtherlodeEndpoints.takeResourceServed(servletRequest);
-            if (handlerFunction == null || resourceServed) return;
-            if (INTROSPECTOR_REQUEST.equals(servletRequest.getClass().getName())
-                    || servletRequest.getAttribute(DISPATCHER_CONTEXT) == null
-                    || servletRequest.getDispatcherType() == DispatcherType.ASYNC) {
-                return;
-            }
+            if (handlerFunction == null || resourceServed || !OtherlodeEndpoints.isChoosingHandler()) return;
             if ("OPTIONS".equals(servletRequest.getMethod())) {
                 try {
                     if (servletRequest.getHeader("Origin") != null
@@ -78,7 +69,7 @@ public class SetAttributesAdvice {
 
             if (RESOURCE_HANDLER_FUNCTION.equals(handlerFunction.getClass().getName())) {
                 Object resource = OtherlodeEndpoints.lookup(MODULE, List.of(PREDICATE_RESOURCE_KEY, pattern, verb));
-                if (resource != null) OtherlodeEndpoints.hit(resource);
+                if (resource != null) OtherlodeEndpoints.routeMatched(resource);
                 return;
             }
 
@@ -120,7 +111,7 @@ public class SetAttributesAdvice {
                     OtherlodeEndpoints.attachHandler(MODULE, entry, handlerClass, handlerMethod, handlerDescriptor);
                 }
             }
-            OtherlodeEndpoints.hit(entry);
+            OtherlodeEndpoints.routeMatched(entry);
         } catch (Throwable t) {
             OtherlodeEndpoints.moduleFailed(MODULE, t);
         }

@@ -13,7 +13,9 @@ import dev.otherlode.export.IncludeRules
 import dev.otherlode.export.ProbeManifest
 import dev.otherlode.export.ProtoPayloadCodec
 import dev.otherlode.export.StaticBaseline
+import dev.otherlode.instrumentation.endpoints.CurrentClassFileTransformer
 import dev.otherlode.instrumentation.endpoints.EndpointInstrumentation
+import dev.otherlode.instrumentation.endpoints.EndpointModules
 import dev.otherlode.instrumentation.endpoints.api.AdviceBinder
 import dev.otherlode.instrumentation.endpoints.api.EndpointModule
 import dev.otherlode.registry.DependencyOrigin
@@ -25,6 +27,7 @@ import net.bytebuddy.matcher.ElementMatcher
 import net.bytebuddy.matcher.ElementMatchers
 import org.junit.jupiter.api.io.TempDir
 import java.lang.instrument.Instrumentation
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import java.net.InetSocketAddress
 import java.nio.file.Files
@@ -945,7 +948,7 @@ class AgentTest {
 
         val selection =
             Agent.selectEndpointModules(
-                listOf(jdk, ktor),
+                EndpointModules.Found(listOf(jdk, ktor)),
                 endpointsEnabled = true,
                 otelBridgeEnabled = false,
                 disabledNames = listOf("ktor-3"),
@@ -963,7 +966,7 @@ class AgentTest {
 
         val selection =
             Agent.selectEndpointModules(
-                listOf(jdk, otel),
+                EndpointModules.Found(listOf(jdk, otel)),
                 endpointsEnabled = true,
                 otelBridgeEnabled = false,
                 disabledNames = listOf("otel"),
@@ -980,7 +983,7 @@ class AgentTest {
 
         val selection =
             Agent.selectEndpointModules(
-                listOf(jdk, otel),
+                EndpointModules.Found(listOf(jdk, otel)),
                 endpointsEnabled = true,
                 otelBridgeEnabled = true,
                 disabledNames = listOf("otel"),
@@ -1000,7 +1003,7 @@ class AgentTest {
             agentWarningsFrom {
                 selection =
                     Agent.selectEndpointModules(
-                        listOf(jdk, ktor),
+                        EndpointModules.Found(listOf(jdk, ktor)),
                         endpointsEnabled = true,
                         otelBridgeEnabled = false,
                         disabledNames = listOf("ktor-9", "ktor-3"),
@@ -1020,12 +1023,12 @@ class AgentTest {
 
         val bridgeOff =
             Agent.selectEndpointModules(
-                modules,
+                EndpointModules.Found(modules),
                 endpointsEnabled = false,
                 otelBridgeEnabled = false,
                 disabledNames = emptyList(),
             )
-        val bridgeOn = Agent.selectEndpointModules(modules, endpointsEnabled = false, otelBridgeEnabled = true, disabledNames = emptyList())
+        val bridgeOn = Agent.selectEndpointModules(EndpointModules.Found(modules), endpointsEnabled = false, otelBridgeEnabled = true, disabledNames = emptyList())
 
         assertEquals(emptyList(), bridgeOff.installed)
         assertEquals(listOf("jdk-httpserver", "ktor-3"), bridgeOff.keptOff.map { it.name })
@@ -1041,7 +1044,7 @@ class AgentTest {
 
         val selection =
             Agent.selectEndpointModules(
-                listOf(installed, kept),
+                EndpointModules.Found(listOf(installed, kept)),
                 endpointsEnabled = true,
                 otelBridgeEnabled = false,
                 disabledNames = listOf("ktor-3"),
@@ -1149,6 +1152,109 @@ class AgentTest {
             running?.stop()
             collector.stop(0)
         }
+    }
+
+    private fun manifestsFrom(
+        options: String = "",
+        instrumentation: Instrumentation = ByteBuddyAgent.install(),
+        searchModules: () -> EndpointModules.Found = EndpointModules::search,
+    ): List<ProbeManifest> {
+        val manifests = CopyOnWriteArrayList<ProbeManifest>()
+        val collector = HttpServer.create(InetSocketAddress("localhost", 0), 0)
+        collector.createContext("/") { exchange ->
+            val bytes = exchange.requestBody.readBytes()
+            if (exchange.requestURI.path == "/v1/otherlode/manifest") manifests += ProtoPayloadCodec.decodeProbeManifest(bytes)
+            exchange.sendResponseHeaders(202, -1)
+            exchange.close()
+        }
+        collector.start()
+        val running =
+            Agent.start(
+                "includePackages=dev.otherlode.neverloaded.fixture,flushIntervalSeconds=3600$options," +
+                    "exportUrl=http://localhost:${collector.address.port}",
+                instrumentation,
+                searchModules = searchModules,
+            )
+        try {
+            assertNotNull(running).scheduler.flush()
+        } finally {
+            running?.stop()
+            collector.stop(0)
+        }
+        return manifests
+    }
+
+    private fun failingToAddTheEndpointTransformer(): Instrumentation {
+        val real = ByteBuddyAgent.install()
+        return Proxy.newProxyInstance(Instrumentation::class.java.classLoader, arrayOf(Instrumentation::class.java)) { _, method, args ->
+            if (method.name == "addTransformer" && args[0] is CurrentClassFileTransformer) throw IllegalStateException("marker-51f0")
+            try {
+                method.invoke(real, *args.orEmpty())
+            } catch (e: InvocationTargetException) {
+                throw e.targetException
+            }
+        } as Instrumentation
+    }
+
+    @Test
+    fun `an endpoint install that fails reports every module it would have installed as disabled, with no secret from the failure`() {
+        val disabled =
+            manifestsFrom(options = ",disabledEndpointModules=jdk-httpserver", instrumentation = failingToAddTheEndpointTransformer())
+                .flatMap { it.disabledEndpointModules }
+
+        assertEquals(
+            mapOf(
+                "jdk-httpserver" to DisabledEndpointModuleKind.CONFIGURED_OFF,
+                "fake-router" to DisabledEndpointModuleKind.UNSPECIFIED,
+            ),
+            disabled.associate { it.module to it.kind }.filterKeys { it == "jdk-httpserver" || it == "fake-router" },
+        )
+        assertEquals(
+            setOf("the endpoint modules failed to install: java.lang.IllegalStateException"),
+            disabled.filter { it.kind == DisabledEndpointModuleKind.UNSPECIFIED }.map { it.reason }.toSet(),
+        )
+    }
+
+    @Test
+    fun `a module search that finds nothing because it failed reports every module of the agent as disabled`() {
+        val disabled =
+            manifestsFrom(
+                options = ",disabledEndpointModules=ktor-3",
+                searchModules = { EndpointModules.Found(emptyList(), NoClassDefFoundError("marker-9ab2")) },
+            ).flatMap { it.disabledEndpointModules }
+
+        assertEquals(EndpointModules.SHIPPED - "otel", disabled.map { it.module }.sorted())
+        assertEquals(DisabledEndpointModuleKind.CONFIGURED_OFF, disabled.single { it.module == "ktor-3" }.kind)
+        val failed = disabled.filter { it.module != "ktor-3" }
+        assertTrue(failed.all { it.kind == DisabledEndpointModuleKind.UNSPECIFIED }, "$failed")
+        assertEquals(setOf("the agent could not load the module: java.lang.NoClassDefFoundError"), failed.map { it.reason }.toSet())
+    }
+
+    @Test
+    fun `a module search that lost some modules installs the others and reports the lost ones`() {
+        val spring = fakeEndpointModule("spring-webmvc")
+
+        val selection =
+            Agent.selectEndpointModules(
+                EndpointModules.Found(listOf(spring), IllegalStateException("marker-9ab2")),
+                endpointsEnabled = true,
+                otelBridgeEnabled = true,
+                disabledNames = emptyList(),
+            )
+
+        assertEquals(listOf(spring), selection.installed)
+        assertEquals(EndpointModules.SHIPPED - "spring-webmvc", selection.lost.map { it.name }.sorted())
+    }
+
+    @Test
+    fun `a lost module that the configuration keeps off is reported as kept off`() {
+        val found = EndpointModules.Found(emptyList(), IllegalStateException())
+
+        val selection =
+            Agent.selectEndpointModules(found, endpointsEnabled = false, otelBridgeEnabled = false, disabledNames = emptyList())
+
+        assertEquals(emptyList(), selection.lost)
+        assertEquals(EndpointModules.SHIPPED - "otel", selection.keptOff.map { it.name }.sorted())
     }
 
     private fun agentWarningsFrom(block: () -> Unit): List<String> =

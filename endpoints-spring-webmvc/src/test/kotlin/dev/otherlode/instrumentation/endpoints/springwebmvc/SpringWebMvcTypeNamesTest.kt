@@ -8,6 +8,7 @@ class SpringWebMvcTypeNamesTest {
     fun `the module names the classes it hooks`() {
         assertEquals(
             setOf(
+                "org.springframework.web.servlet.DispatcherServlet",
                 "org.springframework.web.servlet.handler.AbstractHandlerMethodMapping",
                 "org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping",
                 "org.springframework.web.servlet.handler.AbstractUrlHandlerMapping",

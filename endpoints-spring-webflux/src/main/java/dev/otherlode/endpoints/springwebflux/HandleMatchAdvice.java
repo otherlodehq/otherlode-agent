@@ -14,13 +14,13 @@ import org.springframework.web.util.pattern.PathPattern;
 
 /**
  * Runs on entry to {@code RequestMappingInfoHandlerMapping.handleMatch(RequestMappingInfo,
- * HandlerMethod, ServerWebExchange)}, the dispatch point for annotated controllers. It runs once per
- * matched request, before the handler, with the {@link RequestMappingInfo} narrowed to the patterns
- * and verb that matched.
+ * HandlerMethod, ServerWebExchange)}, which every lookup of an annotated controller calls with the
+ * {@link RequestMappingInfo} narrowed to the patterns and verb that matched. The advice passes the
+ * route to {@link OtherlodeEndpoints#exchangeMatched}.
  *
  * <p>The pattern is the first of the narrowed patterns, which Spring sorts best match first. The verb
  * is the one the methods condition kept, or {@code *} for a mapping with none. A CORS preflight
- * counts nothing.
+ * passes nothing.
  */
 public class HandleMatchAdvice {
     private static final String MODULE = "spring-webflux";
@@ -34,7 +34,7 @@ public class HandleMatchAdvice {
         try {
             ServerHttpRequest request = exchange.getRequest();
             HttpMethod requestMethod = request.getMethod();
-            if (CorsUtils.isPreFlightRequest(request)) return;
+            if (CorsUtils.isPreFlightRequest(request) || !OtherlodeEndpoints.isExchangeDispatched(exchange.getAttributes())) return;
 
             Iterator<PathPattern> patterns = info.getPatternsCondition().getPatterns().iterator();
             if (!patterns.hasNext()) return;
@@ -49,7 +49,7 @@ public class HandleMatchAdvice {
             if (entry == null) {
                 entry = OtherlodeEndpoints.recordDispatch(MODULE, key, verb, pattern, null, null);
             }
-            OtherlodeEndpoints.hit(entry);
+            OtherlodeEndpoints.exchangeMatched(exchange.getAttributes(), entry);
         } catch (Throwable t) {
             OtherlodeEndpoints.moduleFailed(MODULE, t);
         }

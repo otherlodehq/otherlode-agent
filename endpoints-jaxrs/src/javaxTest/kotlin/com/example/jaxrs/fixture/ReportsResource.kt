@@ -12,4 +12,8 @@ abstract class BaseReports {
 @Path("/reports")
 class ReportsResource : BaseReports() {
     override fun summary(): String = "summary"
+
+    @GET
+    @Path("/broken")
+    fun broken(): String = throw IllegalStateException("broken")
 }
