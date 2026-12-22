@@ -149,10 +149,6 @@ too routine to list as findings. [Methods and branches](docs/site/methods-and-br
 explain each kind. The server's code is in
 [`DemoServerMain.kt`](demo/src/main/kotlin/com/example/demo/server/DemoServerMain.kt).
 
-Early in the run the server logs a `WARNING` with a stack trace, `failed to
-send class listing`. The stand-in collector doesn't accept that payload, and
-the report doesn't need it.
-
 `./gradlew :demo:runSpringDemo` does the same with a Spring Boot fat jar.
 
 ### Run the demo against a real collector
