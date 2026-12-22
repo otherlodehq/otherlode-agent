@@ -172,10 +172,11 @@ The tests run on Jersey. RESTEasy, Apache CXF and others are read by the same ru
 
 - A class with no `@Path` in effect.
 - A method that a class inherits from a superclass and doesn't override.
+- A method that has no JAX-RS annotation of its own and whose parameter or return types differ from those of the method it overrides. A narrower return type does this, and so does a type parameter the override fills in, such as `find(String)` for `find(T)`. The agent logs nothing for these. Repeat the annotations on the override to have it declared.
 
 ### Inherited annotations
 
-A method with no JAX-RS annotation of its own takes those of the method it overrides, looking at superclasses first and then interfaces. If two interfaces disagree, the first one counts and the agent logs a `WARNING`. A single annotation on the method itself, even `@Produces`, turns this off.
+A method with no JAX-RS annotation of its own takes those of the method it overrides, if the two have the same parameter and return types. The agent looks at superclasses first and then interfaces. If two interfaces disagree, the first one counts and the agent logs a `WARNING`. A single annotation on the method itself, even `@Produces`, turns this off.
 
 A `@Path` on a superclass or interface of the class counts only where the agent finds Jersey or Quarkus REST beside it:
 
