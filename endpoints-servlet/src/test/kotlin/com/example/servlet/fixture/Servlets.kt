@@ -177,6 +177,41 @@ class BareServlet : Servlet {
     override fun destroy() {}
 }
 
+interface GreetingService : Servlet {
+    override fun service(
+        req: ServletRequest,
+        res: ServletResponse,
+    ) {
+        res.contentType = "text/plain"
+        res.writer.write("greeting")
+    }
+}
+
+class GreetingServlet : GreetingService {
+    private var config: ServletConfig? = null
+
+    override fun init(config: ServletConfig) {
+        this.config = config
+    }
+
+    override fun getServletConfig(): ServletConfig? = config
+
+    override fun getServletInfo(): String = "greeting"
+
+    override fun destroy() {}
+}
+
+class HiddenServiceServlet : GenericServlet() {
+    @Deprecated("hidden", level = DeprecationLevel.HIDDEN)
+    override fun service(
+        req: ServletRequest,
+        res: ServletResponse,
+    ) {
+        res.contentType = "text/plain"
+        res.writer.write("hidden")
+    }
+}
+
 class ForwardingServlet(
     private val target: String,
 ) : HttpServlet() {

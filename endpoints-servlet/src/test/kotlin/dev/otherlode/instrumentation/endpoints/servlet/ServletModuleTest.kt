@@ -15,6 +15,8 @@ import com.example.servlet.fixture.GetAndHeadServlet
 import com.example.servlet.fixture.GetOnlyErrorPageServlet
 import com.example.servlet.fixture.GetPostErrorPageServlet
 import com.example.servlet.fixture.GetPostServlet
+import com.example.servlet.fixture.GreetingServlet
+import com.example.servlet.fixture.HiddenServiceServlet
 import com.example.servlet.fixture.IncludingServlet
 import com.example.servlet.fixture.InheritingServlet
 import com.example.servlet.fixture.NamedDispatchingServlet
@@ -202,6 +204,32 @@ class ServletModuleTest : ServletTestSupport() {
                 assertEquals(2, hits("*", "/star/protected"))
                 assertEquals(2, hits("*", "/star/generic"))
                 assertEquals(1, hits("*", "/star/bare"))
+            }
+    }
+
+    @Test
+    fun `a servlet that inherits service from a Kotlin interface is counted`() {
+        container
+            .start("") {
+                servlet("greeting", GreetingServlet(), "/inherited/greeting")
+            }.use { app ->
+                assertEquals(200, app.send("/inherited/greeting"))
+
+                assertEquals(1, hits("*", "/inherited/greeting"))
+            }
+    }
+
+    @Test
+    fun `a servlet whose service method is synthetic leaves the module on`() {
+        container
+            .start("") {
+                servlet("hidden", HiddenServiceServlet(), "/synthetic/hidden")
+                servlet("plain", GetPostServlet(), "/synthetic/plain")
+            }.use { app ->
+                assertEquals(200, app.send("/synthetic/hidden"))
+                assertEquals(200, app.send("/synthetic/plain"))
+
+                assertEquals(1, hits("GET", "/synthetic/plain"))
             }
     }
 

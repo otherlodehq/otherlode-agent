@@ -112,12 +112,12 @@ class SupertypeGuardTest {
     }
 
     @Test
-    fun `a supertype the class file names is missing even when the received bytes drop it`() {
+    fun `an absent supertype the received bytes have replaced is not missing`() {
         val child = internal("Child")
         val loader = loaderOf(child to AbsentTypeFixtures.subtype(child, "java/lang/Object", absent + "Contract"))
-        val received = AbsentTypeFixtures.subtype(child, "java/lang/Object")
+        val received = AbsentTypeFixtures.subtype(child, "java/lang/Object", "java/lang/Runnable")
 
-        assertEquals("com.example.absent.Contract", guard.missingSupertype(describe(child, received), loader))
+        assertNull(guard.missingSupertype(describe(child, received), loader))
     }
 
     @Test
