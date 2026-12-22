@@ -621,7 +621,7 @@ public final class OtherlodeEndpoints {
     }
 
     /** One run of a dispatcher on the thread that opened it, from {@link #enterDispatch} to {@link #exitDispatch}. */
-    public static final class Dispatch {
+    private static final class Dispatch {
         private final Dispatch outer;
         private final Object request;
         private final boolean resumed;
@@ -657,7 +657,7 @@ public final class OtherlodeEndpoints {
      * not counted again. The caller passes the result to {@link #exitDispatch}, also when its own work
      * throws.
      */
-    public static Dispatch enterDispatch(Object request, boolean resumed) {
+    public static Object enterDispatch(Object request, boolean resumed) {
         Dispatch dispatch = new Dispatch(DISPATCH.get(), request, resumed);
         DISPATCH.set(dispatch);
         return dispatch;
@@ -706,10 +706,11 @@ public final class OtherlodeEndpoints {
     }
 
     /**
-     * Closes {@code dispatch}. {@code suspended} says that its request will be dispatched again to finish.
+     * Closes {@code opened}, a result of {@link #enterDispatch}. {@code suspended} says that its request will be dispatched again to finish.
      * A dispatch that never called {@link #choosingHandler} counts the first endpoint it matched.
      */
-    public static void exitDispatch(Dispatch dispatch, boolean suspended) {
+    public static void exitDispatch(Object opened, boolean suspended) {
+        Dispatch dispatch = (Dispatch) opened;
         if (dispatch.outer == null) {
             DISPATCH.remove();
         } else {
