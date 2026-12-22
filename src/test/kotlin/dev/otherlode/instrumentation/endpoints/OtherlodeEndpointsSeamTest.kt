@@ -697,14 +697,14 @@ class OtherlodeEndpointsSeamTest {
     @Order(22)
     fun `an exchange counts once per dispatch, and a new dispatch forgets the earlier match`() {
         val hits = recordedHits()
-        val exchange = Any()
-        OtherlodeEndpoints.exchangeDispatched(exchange, null)
+        val exchange = HashMap<String, Any>()
+        OtherlodeEndpoints.exchangeDispatched(exchange, false)
         OtherlodeEndpoints.exchangeMatched(exchange, "first")
-        OtherlodeEndpoints.exchangeDispatched(exchange, null)
+        OtherlodeEndpoints.exchangeDispatched(exchange, false)
         OtherlodeEndpoints.exchangeHandled(exchange)
         assertEquals(emptyList<Any>(), hits, "a match of the earlier dispatch")
 
-        OtherlodeEndpoints.exchangeDispatched(exchange, null)
+        OtherlodeEndpoints.exchangeDispatched(exchange, false)
         OtherlodeEndpoints.exchangeMatched(exchange, "second")
         repeat(2) { OtherlodeEndpoints.exchangeHandled(exchange) }
         assertEquals(listOf<Any>("second"), hits)
@@ -715,12 +715,12 @@ class OtherlodeEndpointsSeamTest {
     fun `a collected exchange leaves the table`() {
         val table = OtherlodeEndpoints::class.java.getDeclaredField("EXCHANGES").also { it.isAccessible = true }.get(null)
         val values = table.javaClass.getDeclaredField("values").also { it.isAccessible = true }.get(table) as Map<*, *>
-        repeat(1000) { OtherlodeEndpoints.exchangeDispatched(Any(), null) }
+        repeat(1000) { OtherlodeEndpoints.exchangeDispatched(HashMap(), false) }
         val deadline = System.nanoTime() + 10_000_000_000
         while (values.size > 10 && System.nanoTime() < deadline) {
             System.gc()
             Thread.sleep(10)
-            OtherlodeEndpoints.exchangeDispatched(Any(), null)
+            OtherlodeEndpoints.exchangeDispatched(HashMap(), false)
         }
         assertTrue(values.size <= 10, "${values.size} entries left")
     }

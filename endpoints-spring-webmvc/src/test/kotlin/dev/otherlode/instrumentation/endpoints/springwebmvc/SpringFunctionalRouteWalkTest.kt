@@ -154,6 +154,19 @@ class SpringFunctionalRouteWalkTest {
     }
 
     @Test
+    fun `a route behind a wildcard is declared as Spring combines the two`() {
+        val declared =
+            declaredIdentities(
+                RouterFunctions
+                    .nest(path("/v/*"), route(GET("/x"), handler).andNest(path("/w"), route(GET("/y/{id}"), handler)))
+                    .andNest(path("/*"), route(GET("/a"), handler))
+                    .andRoute(path("/**").and(GET("/b/c")), handler),
+            )
+
+        assertEquals(setOf("GET /v/x", "GET /v/w/y/{id}", "GET /a", "GET /b/c"), declared)
+    }
+
+    @Test
     fun `a predicate that describes itself not at all narrows nothing`() {
         val declared = declaredIdentities(route(SilentPredicate().and(path("/quiet")), handler))
 

@@ -6,6 +6,7 @@ import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
@@ -730,66 +731,39 @@ public final class OtherlodeEndpoints {
     }
 
     private static final class ExchangeDispatch {
-        final WeakReference<Object> earlier;
+        final boolean afterLookup;
         volatile Object matched;
-        private PatternMerge lastMerge;
 
-        ExchangeDispatch(Object earlier) {
-            this.earlier = earlier == null ? null : new WeakReference<>(earlier);
-        }
-
-        synchronized void merged(Object front, Object pattern, Object merged) {
-            lastMerge = new PatternMerge(lastMerge, mergeOf(front), front, pattern, merged);
-        }
-
-        synchronized PatternMerge mergeOf(Object pattern) {
-            PatternMerge merge = lastMerge;
-            while (merge != null && merge.merged.get() != pattern) merge = merge.previous;
-            return merge;
-        }
-    }
-
-    private static final class PatternMerge {
-        final PatternMerge previous;
-        final PatternMerge before;
-        final WeakReference<Object> front;
-        final WeakReference<Object> pattern;
-        final WeakReference<Object> merged;
-
-        PatternMerge(PatternMerge previous, PatternMerge before, Object front, Object pattern, Object merged) {
-            this.previous = previous;
-            this.before = before;
-            this.front = new WeakReference<>(front);
-            this.pattern = new WeakReference<>(pattern);
-            this.merged = new WeakReference<>(merged);
+        ExchangeDispatch(boolean afterLookup) {
+            this.afterLookup = afterLookup;
         }
     }
 
     private static final RequestTable<ExchangeDispatch> EXCHANGES = new RequestTable<>();
+    private static final String OWN_PATTERNS = "dev.otherlode.matchedPatterns";
 
     /**
      * A dispatcher received {@code exchange} and will look for its handler, on any thread. Forgets an
-     * earlier match for it. {@code earlier} is the pattern an earlier lookup left on it, or null. Holds both
-     * weakly and compares them by identity.
+     * earlier match for it. {@code afterLookup} says that an earlier lookup left its pattern on the exchange.
      */
-    public static void exchangeDispatched(Object exchange, Object earlier) {
-        EXCHANGES.put(exchange, new ExchangeDispatch(earlier));
-    }
-
-    /** Whether the lookup of {@code exchange} in progress puts the pattern of an earlier one in front of those it matches. */
-    public static boolean mergesEarlierPattern(Object exchange) {
-        ExchangeDispatch dispatch = EXCHANGES.get(exchange);
-        return dispatch != null && dispatch.earlier != null;
+    public static void exchangeDispatched(Map<String, Object> exchange, boolean afterLookup) {
+        exchange.remove(OWN_PATTERNS);
+        EXCHANGES.put(exchange, new ExchangeDispatch(afterLookup));
     }
 
     /**
-     * The lookup of {@code exchange} matched {@code pattern} behind {@code front}, and left {@code merged} for the
-     * two, which can be one of them. Holds each weakly, compares them by identity, and does nothing unless
-     * {@link #mergesEarlierPattern} holds.
+     * The lookup of {@code exchange} matched {@code pattern}, and left it in {@code attributes} merged with those
+     * matched before it, which it read from {@code before}. Adds the pattern to {@code attributes} when an earlier
+     * lookup left one of its own on the exchange, so that a copy of them holds the list too. Does nothing otherwise.
      */
-    public static void patternsMerged(Object exchange, Object front, Object pattern, Object merged) {
+    public static void patternMatched(
+            Object exchange, Map<String, Object> before, Map<String, Object> attributes, Object pattern) {
         ExchangeDispatch dispatch = EXCHANGES.get(exchange);
-        if (dispatch != null && dispatch.earlier != null) dispatch.merged(front, pattern, merged);
+        if (dispatch == null || !dispatch.afterLookup) return;
+        Object[] outer = (Object[]) before.get(OWN_PATTERNS);
+        Object[] patterns = outer == null ? new Object[1] : Arrays.copyOf(outer, outer.length + 1);
+        patterns[patterns.length - 1] = pattern;
+        attributes.put(OWN_PATTERNS, patterns);
     }
 
     /** Whether {@code exchange} is between {@link #exchangeDispatched} and {@link #exchangeHandled}. */
@@ -799,25 +773,20 @@ public final class OtherlodeEndpoints {
 
     /**
      * The patterns the dispatcher's own lookup of {@code exchange} matched, the outermost first, when it left
-     * {@code merged} on the exchange. Leaves out what an earlier lookup matched. Empty when the dispatcher's
-     * lookup matched none.
+     * {@code merged} in {@code attributes}. Leaves out what an earlier lookup matched. Empty when the
+     * dispatcher's lookup matched none.
      */
-    public static Object[] patternsOfDispatch(Object exchange, Object merged) {
+    public static Object[] patternsOfDispatch(Object exchange, Map<String, Object> attributes, Object merged) {
         ExchangeDispatch dispatch = EXCHANGES.get(exchange);
-        if (dispatch == null || dispatch.earlier == null) return new Object[] {merged};
-        Object earlier = dispatch.earlier.get();
-        PatternMerge merge = dispatch.mergeOf(merged);
-        if (merge == null) return merged == earlier ? new Object[0] : new Object[] {merged};
-        Deque<Object> patterns = new ArrayDeque<>();
-        while (true) {
-            Object pattern = merge.pattern.get();
-            if (pattern != null) patterns.addFirst(pattern);
-            if (merge.before == null) break;
-            merge = merge.before;
-        }
-        Object front = merge.front.get();
-        if (front != null && front != earlier) patterns.addFirst(front);
-        return patterns.toArray();
+        if (merged == null) return new Object[0];
+        if (dispatch == null || !dispatch.afterLookup) return new Object[] {merged};
+        Object[] patterns = (Object[]) attributes.get(OWN_PATTERNS);
+        return patterns == null ? new Object[0] : patterns;
+    }
+
+    /** Removes what {@link #patternMatched} added to {@code attributes}. */
+    public static void forgetPatterns(Map<String, Object> attributes) {
+        attributes.remove(OWN_PATTERNS);
     }
 
     /**

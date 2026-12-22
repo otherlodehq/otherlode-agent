@@ -21,7 +21,7 @@ public class DispatchAdvice {
         try {
             Map<String, Object> attributes = exchange.getAttributes();
             OtherlodeEndpoints.exchangeDispatched(
-                    attributes, attributes.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE));
+                    attributes, attributes.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE) != null);
         } catch (Throwable t) {
             OtherlodeEndpoints.moduleFailed(MODULE, t);
         }

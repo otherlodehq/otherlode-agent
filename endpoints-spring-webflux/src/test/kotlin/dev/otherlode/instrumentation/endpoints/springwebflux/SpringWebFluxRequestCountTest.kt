@@ -7,6 +7,7 @@ import org.springframework.core.annotation.AnnotationAwareOrderComparator
 import org.springframework.core.io.FileUrlResource
 import org.springframework.core.io.Resource
 import org.springframework.http.HttpMethod
+import org.springframework.http.MediaType
 import org.springframework.http.server.reactive.ContextPathCompositeHandler
 import org.springframework.mock.web.reactive.function.server.MockServerRequest
 import org.springframework.test.web.reactive.server.HttpHandlerConnector
@@ -18,6 +19,7 @@ import org.springframework.web.reactive.function.server.RequestPredicate
 import org.springframework.web.reactive.function.server.RequestPredicates
 import org.springframework.web.reactive.function.server.RequestPredicates.GET
 import org.springframework.web.reactive.function.server.RequestPredicates.OPTIONS
+import org.springframework.web.reactive.function.server.RequestPredicates.accept
 import org.springframework.web.reactive.function.server.RequestPredicates.method
 import org.springframework.web.reactive.function.server.RequestPredicates.path
 import org.springframework.web.reactive.function.server.RouterFunction
@@ -442,6 +444,17 @@ class SpringWebFluxRequestCountTest {
                 { RouterFunctions.nest(path("/*"), route(GET("/**"), handler)) } to listOf("/x/y"),
                 { RouterFunctions.nest(path("/v?"), route(GET("/api/v1"), handler)) } to listOf("/v1/api/v1"),
                 { RouterFunctions.nest(path("/a"), route(GET(""), handler)) } to listOf("/a"),
+                { route(GET("/a").and(accept(MediaType.ALL)), handler) } to listOf("/a"),
+                { route(GET("/a/*").and(accept(MediaType.ALL)), handler) } to listOf("/a/b"),
+                { route(GET("/a").and(path("")).and(accept(MediaType.ALL)), handler) } to listOf("/a"),
+                {
+                    val shared = path("/a/b")
+                    route(path("/a/**").and(shared).and(method(HttpMethod.POST)), handler).andRoute(shared, handler)
+                } to listOf("/a/b"),
+                {
+                    route(GET("/a").and(method(HttpMethod.POST)), handler)
+                        .andNest(path("/a"), route(method(HttpMethod.POST), handler).andRoute(GET("").and(accept(MediaType.ALL)), handler))
+                } to listOf("/a"),
             )
         for ((index, case) in cases.withIndex()) {
             val (routes, paths) = case
@@ -547,6 +560,86 @@ class SpringWebFluxRequestCountTest {
             mapOf("GET /api/*" to 1L, "GET /v?/api/v1" to 1L),
             hitsOfForward("/api/*", "/api/old", "/v1/api/v1") { it.andNest(path("/v?"), route(GET("/api/v1"), handler)) },
         )
+    }
+
+    @Test
+    fun `a route narrowed by a second predicate counts at its own pattern when its handler forwards to it`() {
+        var forwarded = false
+        withModule { registry ->
+            var forward: (ServerRequest) -> Mono<ServerResponse> = { Mono.error(IllegalStateException()) }
+            val routes = route(GET("/a").and(accept(MediaType.ALL)), HandlerFunction { forward(it) })
+            val context = buildWebFluxContext(routerFunctions = listOf(routes))
+            forward = { request ->
+                if (forwarded) {
+                    ServerResponse.ok().build()
+                } else {
+                    forwarded = true
+                    context.getBean(DispatcherHandler::class.java).handle(request.exchange()).then(ServerResponse.ok().build())
+                }
+            }
+
+            assertEquals(200, clientBehind({ exchange, chain -> chain.filter(exchange) }, context).send(HttpMethod.GET, "/a"))
+
+            assertEquals(mapOf("GET /a" to 2L), hits(registry))
+        }
+    }
+
+    @Test
+    fun `a nest that matched and led nowhere leaves nothing in a later match`() {
+        val hits =
+            hitsOfForward("/old", "/old", "/q") {
+                it.andNest(path(""), route(GET("/x"), handler)).andRoute(RequestPredicates.all(), handler)
+            }
+
+        assertEquals(mapOf("GET /old" to 1L), hits)
+    }
+
+    @Test
+    fun `joined text that is no pattern leaves the module on`() {
+        withModule { registry ->
+            val routes = route(GET("/new"), handler).andRoute(GET("/old/{x}"), handler).andRoute(path("/**").and(GET("/**")), handler)
+            val context = buildWebFluxContext(routerFunctions = listOf(routes))
+            val client =
+                clientBehind(
+                    { exchange, chain ->
+                        val old = exchange.mutate().request { it.path("/old/1") }.build()
+                        lookup(context, old).then(chain.filter(exchange))
+                    },
+                    context,
+                )
+
+            client.send(HttpMethod.GET, "/q")
+
+            assertEquals(200, client.send(HttpMethod.GET, "/new"))
+            assertEquals(1L, hits(registry)["GET /new"])
+        }
+    }
+
+    @Test
+    fun `a route under a wildcard is declared at the template it counts at`() {
+        val cases =
+            listOf<Pair<() -> RouterFunction<ServerResponse>, String>>(
+                { RouterFunctions.nest(path("/v/*"), route(GET("/x"), handler)) } to "/v/1/x",
+                { RouterFunctions.nest(path("/v/*"), route(GET("/x/{id}"), handler)) } to "/v/1/x/7",
+                { RouterFunctions.nest(path("/v/*"), RouterFunctions.nest(path("/w"), route(GET("/x"), handler))) } to "/v/1/w/x",
+                { RouterFunctions.nest(path("/*"), route(GET("/a"), handler)) } to "/q/a",
+                { RouterFunctions.nest(path("/*"), route(GET("/{id}"), handler)) } to "/q/a",
+                { RouterFunctions.nest(path("/v/*"), route(method(HttpMethod.GET), handler)) } to "/v/1",
+                { route(path("/**").and(GET("/a/b")), handler) } to "/a/b",
+                { RouterFunctions.nest(path("/v/*"), resources("/**", directoryResource(staticDirectory()))) } to "/v/1/app.js",
+            )
+        for ((routes, path) in cases) {
+            withModule { registry ->
+                val context = buildWebFluxContext(routerFunctions = listOf(routes()))
+                val declared = identities(registry)
+
+                val status = clientBehind({ exchange, chain -> chain.filter(exchange) }, context).send(HttpMethod.GET, path)
+
+                assertEquals(200, status, path)
+                assertEquals(1, hits(registry).size, path)
+                assertEquals(declared, identities(registry), path)
+            }
+        }
     }
 
     @Test

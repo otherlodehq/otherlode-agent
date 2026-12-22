@@ -50,15 +50,15 @@ public class SetAttributesAdvice {
             @Advice.Argument(1) ServerRequest request,
             @Advice.Argument(2) Object handlerFunction) {
         try {
+            Object patternValue = attributes.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE);
+            Object[] patterns = OtherlodeEndpoints.patternsOfDispatch(attributes, attributes, patternValue);
+            OtherlodeEndpoints.forgetPatterns(attributes);
             boolean resourceServed = OtherlodeEndpoints.takeResourceServed(request.exchange());
             if (handlerFunction == null || resourceServed || !OtherlodeEndpoints.isExchangeDispatched(attributes)) return;
 
             if (CorsUtils.isPreFlightRequest(request.exchange().getRequest())) return;
             HttpMethod httpMethod = request.method();
 
-            Object patternValue = attributes.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE);
-            if (patternValue == null) return;
-            Object[] patterns = OtherlodeEndpoints.patternsOfDispatch(attributes, patternValue);
             if (patterns.length == 0) return;
             Object own = patterns[0];
             for (int i = 1; i < patterns.length; i++) {
@@ -66,7 +66,12 @@ public class SetAttributesAdvice {
                     own = ((PathPattern) own).combine((PathPattern) patterns[i]);
                 } catch (RuntimeException e) {
                     // PathPattern.combine refuses some pairs, such as "/*.html" with "/a/**".
-                    own = new PathPatternParser().parse((own + "/" + patterns[i]).replaceAll("/+", "/"));
+                    String joined = (own + "/" + patterns[i]).replaceAll("/+", "/");
+                    try {
+                        own = new PathPatternParser().parse(joined);
+                    } catch (RuntimeException notAPattern) {
+                        own = joined;
+                    }
                 }
             }
             String pattern = own instanceof String ? (String) own : ((PathPattern) own).getPatternString();

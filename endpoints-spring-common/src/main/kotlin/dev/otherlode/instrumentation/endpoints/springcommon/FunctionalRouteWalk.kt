@@ -4,6 +4,7 @@ import dev.otherlode.bootstrap.OtherlodeEndpoints
 import dev.otherlode.bootstrap.OtherlodeLoggers
 import java.lang.System.Logger.Level
 import java.lang.reflect.InvocationHandler
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -47,8 +48,8 @@ class FunctionalRouteStack(
 /**
  * Walks a `RouterFunction` with a [Proxy] implementing `RouterFunctions.Visitor`, registering
  * through [OtherlodeEndpoints.register] each route whose path it can resolve. One walk belongs to one endpoint
- * module. A route's path is the join of every enclosing `startNested`/`endNested` prefix with the
- * route's own predicate-derived path.
+ * module. A route's path is every enclosing `startNested`/`endNested` prefix combined with the
+ * route's own predicate-derived path, as Spring combines them.
  */
 class FunctionalRouteWalk(
     private val spec: FunctionalRouteStack,
@@ -72,6 +73,7 @@ class FunctionalRouteWalk(
         val requestPredicatesVisitorClass = Class.forName(spec.requestPredicatesVisitorClass, false, loader)
         val acceptMethod = routerFunctionClass.getMethod("accept", routerFunctionsVisitorClass)
 
+        val patterns = PatternJoin(loader)
         val prefixStack = ArrayDeque<Set<String>>()
 
         fun currentPrefixes(): Set<String> = prefixStack.lastOrNull() ?: setOf("")
@@ -83,10 +85,12 @@ class FunctionalRouteWalk(
                         val result = walkPredicate(args[0]!!, requestPredicateClass, requestPredicatesVisitorClass, loader, spec)
                         val ownPrefixes =
                             result.alternatives
-                                .mapNotNull { it.path }
-                                .toSet()
-                                .ifEmpty { setOf("") }
-                        prefixStack.addLast(crossJoinPaths(currentPrefixes(), ownPrefixes))
+                                .map { it.paths }
+                                .filter { it.isNotEmpty() }
+                                .ifEmpty { listOf(emptyList()) }
+                        prefixStack.addLast(
+                            currentPrefixes().flatMap { outer -> ownPrefixes.map { patterns.join(outer, it) } }.toSet(),
+                        )
                     }
 
                     "endNested" -> {
@@ -95,11 +99,18 @@ class FunctionalRouteWalk(
 
                     "route" -> {
                         val predicateResult = walkPredicate(args[0]!!, requestPredicateClass, requestPredicatesVisitorClass, loader, spec)
-                        registerRoute(predicateResult, currentPrefixes(), args[1]!!)
+                        registerRoute(predicateResult, currentPrefixes(), args[1]!!, patterns)
                     }
 
                     "resources" -> {
-                        registerResources(args[0]!!, currentPrefixes(), requestPredicateClass, requestPredicatesVisitorClass, loader)
+                        registerResources(
+                            args[0]!!,
+                            currentPrefixes(),
+                            requestPredicateClass,
+                            requestPredicatesVisitorClass,
+                            loader,
+                            patterns,
+                        )
                     }
 
                     "attributes", "unknown" -> {
@@ -127,9 +138,10 @@ class FunctionalRouteWalk(
         predicateResult: PredicateResult,
         prefixes: Set<String>,
         handlerFunction: Any,
+        patterns: PatternJoin,
     ) {
         val nested = prefixes != setOf("")
-        if (predicateResult.unknown || (!nested && predicateResult.alternatives.none { it.path != null })) {
+        if (predicateResult.unknown || (!nested && predicateResult.alternatives.all { it.paths.isEmpty() })) {
             if (noPathPredicateLogged.compareAndSet(false, true)) {
                 log.log(
                     Level.INFO,
@@ -141,10 +153,10 @@ class FunctionalRouteWalk(
         }
         val handler = handlerJoin(handlerFunction)
         for (alternative in predicateResult.alternatives) {
-            val path = alternative.path ?: if (nested) "" else continue
+            if (!nested && alternative.paths.isEmpty()) continue
             val verb = alternative.verb ?: "*"
             for (prefix in prefixes) {
-                val template = joinPaths(prefix, path)
+                val template = patterns.join(prefix, alternative.paths)
                 val key = listOf(FUNCTIONAL_KEY, template, verb)
                 OtherlodeEndpoints.register(
                     spec.moduleName,
@@ -166,13 +178,14 @@ class FunctionalRouteWalk(
         requestPredicateClass: Class<*>,
         requestPredicatesVisitorClass: Class<*>,
         loader: ClassLoader?,
+        patterns: PatternJoin,
     ) {
         val read =
             when (lookupFunction.javaClass.name) {
                 spec.pathResourceLookupFunctionClass -> {
                     declaredField(lookupFunction, "pattern")?.toString()?.let { pattern ->
                         for (prefix in prefixes) {
-                            val template = joinPaths(prefix, pattern)
+                            val template = patterns.join(prefix, listOf(pattern))
                             for (verb in RESOURCE_VERBS) {
                                 OtherlodeEndpoints.register(
                                     spec.moduleName,
@@ -192,7 +205,7 @@ class FunctionalRouteWalk(
                 spec.predicateResourceLookupFunctionClass -> {
                     declaredField(lookupFunction, "predicate")?.let { predicate ->
                         val result = walkPredicate(predicate, requestPredicateClass, requestPredicatesVisitorClass, loader, spec)
-                        if (result.unknown || result.alternatives.none { it.path != null }) {
+                        if (result.unknown || result.alternatives.all { it.paths.isEmpty() }) {
                             if (resourcesPathlessLogged.compareAndSet(false, true)) {
                                 log.log(
                                     Level.INFO,
@@ -203,10 +216,10 @@ class FunctionalRouteWalk(
                             return@let Unit
                         }
                         for (alternative in result.alternatives) {
-                            val path = alternative.path ?: continue
+                            if (alternative.paths.isEmpty()) continue
                             val verbs = alternative.verb?.let { verb -> listOf(verb).filter { it in RESOURCE_VERBS } } ?: RESOURCE_VERBS
                             for (prefix in prefixes) {
-                                val template = joinPaths(prefix, path)
+                                val template = patterns.join(prefix, alternative.paths)
                                 for (verb in verbs) {
                                     OtherlodeEndpoints.register(
                                         spec.moduleName,
@@ -279,15 +292,47 @@ class FunctionalRouteWalk(
 
 private data class Alternative(
     val verb: String?,
-    val path: String?,
+    val paths: List<String>,
 )
+
+private class PatternJoin(
+    loader: ClassLoader?,
+) {
+    private val parser = Class.forName("org.springframework.web.util.pattern.PathPatternParser", false, loader)
+    private val pattern = Class.forName("org.springframework.web.util.pattern.PathPattern", false, loader)
+    private val parse = parser.getMethod("parse", String::class.java)
+    private val combine = pattern.getMethod("combine", pattern)
+    private val text = pattern.getMethod("getPatternString")
+    private val parserInstance = parser.getDeclaredConstructor().newInstance()
+
+    fun join(
+        prefix: String,
+        paths: List<String>,
+    ): String = paths.fold(prefix, ::join)
+
+    private fun join(
+        prefix: String,
+        suffix: String,
+    ): String =
+        when {
+            suffix.isEmpty() -> prefix
+
+            prefix.isEmpty() -> suffix
+
+            else -> try {
+                text.invoke(combine.invoke(parse.invoke(parserInstance, prefix), parse.invoke(parserInstance, suffix))) as String
+            } catch (_: InvocationTargetException) {
+                "$prefix/$suffix".replace(Regex("/+"), "/")
+            }
+        }
+}
 
 private class PredicateResult(
     val alternatives: Set<Alternative>,
     val unknown: Boolean,
 )
 
-private val NEUTRAL = PredicateResult(setOf(Alternative(null, null)), unknown = false)
+private val NEUTRAL = PredicateResult(setOf(Alternative(null, emptyList())), unknown = false)
 
 private fun walkPredicate(
     predicate: Any,
@@ -307,13 +352,13 @@ private fun walkPredicate(
                         if (verbs.isEmpty()) {
                             NEUTRAL
                         } else {
-                            PredicateResult(verbs.map { Alternative(it, null) }.toSet(), unknown = false)
+                            PredicateResult(verbs.map { Alternative(it, emptyList()) }.toSet(), unknown = false)
                         },
                     )
                 }
 
                 "path" -> {
-                    stack.addLast(PredicateResult(setOf(Alternative(null, args[0] as String)), unknown = false))
+                    stack.addLast(PredicateResult(setOf(Alternative(null, listOf(args[0] as String))), unknown = false))
                 }
 
                 "pathExtension", "header", "version", spec.paramLeaf -> {
@@ -343,7 +388,7 @@ private fun walkPredicate(
                 }
 
                 "unknown" -> {
-                    stack.addLast(PredicateResult(setOf(Alternative(null, null)), unknown = true))
+                    stack.addLast(PredicateResult(setOf(Alternative(null, emptyList())), unknown = true))
                 }
 
                 "toString" -> {
@@ -373,24 +418,8 @@ private fun combineAnd(
     for (a in left.alternatives) {
         for (b in right.alternatives) {
             val verb = a.verb ?: b.verb
-            val path =
-                when {
-                    a.path == null -> b.path
-                    b.path == null -> a.path
-                    else -> joinPaths(a.path, b.path)
-                }
-            combined += Alternative(verb, path)
+            combined += Alternative(verb, a.paths + b.paths)
         }
     }
     return PredicateResult(combined, left.unknown || right.unknown)
 }
-
-private fun joinPaths(
-    prefix: String,
-    suffix: String,
-): String = if (suffix.isEmpty()) prefix else "$prefix/$suffix".replace(Regex("/+"), "/")
-
-private fun crossJoinPaths(
-    outer: Set<String>,
-    inner: Set<String>,
-): Set<String> = outer.flatMap { o -> inner.map { i -> joinPaths(o, i) } }.toSet()

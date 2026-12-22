@@ -67,16 +67,21 @@ public class ResourceLookupAdvice {
             Object entry = null;
             String template = null;
             if (counted) {
-                Object nest = request.attributes().get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE);
-                Object[] patterns =
-                        nest == null ? new Object[0] : OtherlodeEndpoints.patternsOfDispatch(attributes, nest);
+                Map<String, Object> matched = request.attributes();
+                Object[] patterns = OtherlodeEndpoints.patternsOfDispatch(
+                        attributes, matched, matched.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE));
                 Object own = patterns.length == 0 ? "" : patterns[0];
                 for (int i = 1; i < patterns.length; i++) {
                     try {
                         own = ((PathPattern) own).combine((PathPattern) patterns[i]);
                     } catch (RuntimeException e) {
                         // PathPattern.combine refuses some pairs, such as "/*.html" with "/a/**".
-                        own = new PathPatternParser().parse((own + "/" + patterns[i]).replaceAll("/+", "/"));
+                        String joined = (own + "/" + patterns[i]).replaceAll("/+", "/");
+                        try {
+                            own = new PathPatternParser().parse(joined);
+                        } catch (RuntimeException notAPattern) {
+                            own = joined;
+                        }
                     }
                 }
                 String nestPattern = own instanceof String ? (String) own : ((PathPattern) own).getPatternString();
