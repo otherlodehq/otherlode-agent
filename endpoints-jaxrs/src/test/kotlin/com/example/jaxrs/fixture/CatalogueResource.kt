@@ -3,6 +3,7 @@ package com.example.jaxrs.fixture
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.QueryParam
 
 interface CountsItems {
     @GET
@@ -15,6 +16,13 @@ interface FindsItem<T> {
     @Path("/item/{id}")
     fun item(
         @PathParam("id") id: T,
+    ): String
+
+    @GET
+    @Path("/related/{id}")
+    fun related(
+        @PathParam("id") id: T,
+        @QueryParam("tag") tags: List<String>,
     ): String
 }
 
@@ -48,6 +56,11 @@ class CatalogueResource :
     override fun count(): String = "1"
 
     override fun item(id: String): String = id
+
+    override fun related(
+        id: String,
+        tags: List<String>,
+    ): String = id
 
     override fun page(number: Long): String = "page $number"
 

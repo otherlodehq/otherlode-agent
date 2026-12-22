@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-private val CATALOGUE_REQUESTS = listOf("count", "item/7", "named/seven", "latest", "page/3")
+private val CATALOGUE_REQUESTS = listOf("count", "item/7", "related/7", "named/seven", "latest", "page/3")
 private val SHELF_REQUESTS_JERSEY_REFUSES = listOf("guarded/7", "array", "list", "annotated/7")
 
 class JaxRsModuleTest {
@@ -79,6 +79,7 @@ class JaxRsModuleTest {
                     "GET /reports/broken",
                     "GET /catalogue/count",
                     "GET /catalogue/item/{id}",
+                    "GET /catalogue/related/{id}",
                     "GET /catalogue/named/{name}",
                     "GET /catalogue/latest",
                     "GET /shelf/open",
@@ -115,7 +116,7 @@ class JaxRsModuleTest {
                 "a request whose method throws still reached it",
             )
 
-            for (template in listOf("count", "item/{id}", "named/{name}", "latest")) {
+            for (template in listOf("count", "item/{id}", "related/{id}", "named/{name}", "latest")) {
                 assertEquals(1L, deltasById.getValue(byIdentity.getValue("GET /catalogue/$template").endpointId).hitsTotal, template)
             }
 

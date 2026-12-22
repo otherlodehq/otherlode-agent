@@ -172,8 +172,8 @@ The tests run on Jersey. RESTEasy, Apache CXF and others are read by the same ru
 
 - A class with no `@Path` in effect.
 - A method that a class inherits from a superclass and doesn't override.
-- An override of an annotated method that isn't public.
-- On Jersey, an override that Jersey doesn't match to the annotated method, so it doesn't serve it. Examples are Kotlin's `find(id: Long)` for `find(id: T)`, and an array or a list of a type parameter, such as `find(String[])` for `find(T[])`.
+- An override of a non-public annotated method.
+- On Jersey, an override that Jersey doesn't match to the annotated method, so it doesn't serve it. Examples are Kotlin's `find(id: Long)` for `find(id: T)`, and `find(String[])` for `find(T[])`.
 
 ### Inherited annotations
 
