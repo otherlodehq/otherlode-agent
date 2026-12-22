@@ -1,6 +1,7 @@
 package dev.otherlode.instrumentation.endpoints.servlet
 
 import dev.otherlode.bootstrap.OtherlodeEndpoints
+import dev.otherlode.bootstrap.OtherlodeLoggers
 import java.lang.ref.WeakReference
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
@@ -82,6 +83,8 @@ private class ServletApi(
     }
 }
 
+private const val NO_SERVICE_LOG_LIMIT = 16
+
 private class UnsupportedMapping(
     message: String,
 ) : RuntimeException(message)
@@ -96,6 +99,8 @@ internal class ServletContexts(
     private val shapes: ServletShapes,
 ) {
     private val lock = Any()
+    private val log by lazy { OtherlodeLoggers.get(ServletModule::class.java.name) }
+    private val noServiceLogged = HashSet<String>()
 
     @Volatile
     private var held: Array<Held> = emptyArray()
@@ -157,6 +162,10 @@ internal class ServletContexts(
                         registration.className ?: throw UnreadableServlet("servlet ${registration.name} has no class name")
                     when (val shape = shapes.of(className, loader)) {
                         is ServletShape.Left -> skipped += id
+                        is ServletShape.NoService -> {
+                            skipped += id
+                            logNoService(className)
+                        }
                         is ServletShape.Counted -> pending += Triple(registration, mapping, shape)
                     }
                 }
@@ -173,10 +182,18 @@ internal class ServletContexts(
             }
             entry.declared += skipped
         } catch (t: Throwable) {
-            val reason = if (t is UnsupportedMapping) t.message ?: t.javaClass.name else t.javaClass.name
+            val reason = if (t is UnsupportedMapping || t is UnreadableServlet) t.message ?: t.javaClass.name else t.javaClass.name
             OtherlodeEndpoints.moduleDisabled(MODULE_NAME, OtherlodeEndpoints.KIND_ROUTE_WALK_FAILED, reason)
         }
         return true
+    }
+
+    private fun logNoService(className: String) {
+        if (noServiceLogged.size >= NO_SERVICE_LOG_LIMIT || !noServiceLogged.add(className)) return
+        log.log(
+            System.Logger.Level.WARNING,
+            "otherlode: servlet: $className has no service method the agent can count, so it declares no endpoint",
+        )
     }
 
     private fun register(

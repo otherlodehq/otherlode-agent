@@ -12,7 +12,6 @@ import net.bytebuddy.dynamic.DynamicType
 import net.bytebuddy.matcher.ElementMatcher
 import net.bytebuddy.matcher.ElementMatchers.declaresMethod
 import net.bytebuddy.matcher.ElementMatchers.isAbstract
-import net.bytebuddy.matcher.ElementMatchers.isInterface
 import net.bytebuddy.matcher.ElementMatchers.isPublic
 import net.bytebuddy.matcher.ElementMatchers.isStatic
 import net.bytebuddy.matcher.ElementMatchers.isSynthetic
@@ -136,8 +135,7 @@ class ServletModule : EndpointModule {
      */
     override fun typeMatcher(classLoader: ClassLoader?): ElementMatcher<in TypeDescription> {
         val resolver = SupertypeResolver(classLoader, supertypeCaches.cacheFor(classLoader), ::isSkippedSupertype)
-        return not(isInterface<TypeDescription>())
-            .and(declaresMethod(serviceMethod("javax").or(serviceMethod("jakarta"))))
+        return declaresMethod<TypeDescription>(serviceMethod("javax").or(serviceMethod("jakarta")))
             .and(ElementMatcher<TypeDescription> { type -> isServlet(type, resolver) })
     }
 

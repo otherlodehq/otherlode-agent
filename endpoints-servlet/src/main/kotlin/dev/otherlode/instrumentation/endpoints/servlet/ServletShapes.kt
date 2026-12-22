@@ -61,6 +61,8 @@ internal class ServedVerb(
 internal sealed interface ServletShape {
     data object Left : ServletShape
 
+    data object NoService : ServletShape
+
     class Counted(
         val entryClass: String,
         val verbs: List<ServedVerb>,
@@ -82,12 +84,14 @@ private class MethodInfo(
 private class ClassInfo(
     val name: String,
     val superName: String?,
+    val interfaces: List<String>,
     val methods: List<MethodInfo>,
 )
 
 private val DO_METHODS = linkedMapOf("doGet" to "GET", "doPost" to "POST", "doPut" to "PUT", "doDelete" to "DELETE")
 private val OWN_VERB_METHODS = linkedMapOf("doHead" to "HEAD", "doOptions" to "OPTIONS", "doTrace" to "TRACE")
 private val NAMESPACES = listOf("javax", "jakarta")
+private val SERVICE_DESCRIPTOR = Regex("\\(L(javax|jakarta)/servlet/ServletRequest;L(javax|jakarta)/servlet/ServletResponse;\\)V")
 
 internal class ServletShapes {
     private val byLoader = Collections.synchronizedMap(WeakHashMap<ClassLoader, MutableMap<String, ServletShape>>())
@@ -120,7 +124,7 @@ internal class ServletShapes {
         return if (namespace != null && root == "$namespace.servlet.http.HttpServlet") {
             httpServletShape(namespace, chain, loader)
         } else {
-            genericShape(className, chain)
+            genericShape(chain, loader)
         }
     }
 
@@ -166,18 +170,45 @@ internal class ServletShapes {
     }
 
     private fun genericShape(
-        className: String,
         chain: List<ClassInfo>,
+        loader: ClassLoader,
     ): ServletShape {
-        val servicePattern = Regex("\\(L(javax|jakarta)/servlet/ServletRequest;L(javax|jakarta)/servlet/ServletResponse;\\)V")
-        for (info in chain) {
-            val service =
-                info.methods.firstOrNull { it.name == "service" && it.concrete && servicePattern.matches(it.descriptor) } ?: continue
-            val handler = Handler(info.dotted, "service", service.descriptor)
-            val entry = if (service.access and Opcodes.ACC_PUBLIC != 0) info.dotted else continue
-            return ServletShape.Counted(entry, listOf(ServedVerb("*", listOf("*"), handler)))
+        val entry =
+            chain.firstOrNull { it.service() != null }
+                ?: inheritedDefaults(chain, loader).firstOrNull()
+                ?: return ServletShape.NoService
+        val handler = Handler(entry.dotted, "service", checkNotNull(entry.service()).descriptor)
+        return ServletShape.Counted(entry.dotted, listOf(ServedVerb("*", listOf("*"), handler)))
+    }
+
+    private fun ClassInfo.service(): MethodInfo? =
+        methods.firstOrNull {
+            it.name == "service" && it.concrete && it.access and Opcodes.ACC_PUBLIC != 0 && SERVICE_DESCRIPTOR.matches(it.descriptor)
         }
-        throw UnreadableServlet("servlet $className declares no service method its class files show")
+
+    private fun inheritedDefaults(
+        chain: List<ClassInfo>,
+        loader: ClassLoader,
+    ): List<ClassInfo> {
+        val found = LinkedHashMap<String, ClassInfo>()
+        val overridden = HashSet<String>()
+        val seen = HashSet<Pair<String, Boolean>>()
+
+        fun walk(
+            info: ClassInfo,
+            belowDefault: Boolean,
+        ) {
+            for (name in info.interfaces) {
+                if (isServletApi(name) || name.startsWith("java.") || !seen.add(name to belowDefault)) continue
+                val iface = readClass(loader, name) ?: throw UnreadableServlet("the class file of $name cannot be read")
+                val declares = iface.service() != null
+                if (declares) found[name] = iface
+                if (declares && belowDefault) overridden += name
+                walk(iface, belowDefault || declares)
+            }
+        }
+        chain.forEach { walk(it, belowDefault = false) }
+        return found.filterKeys { it !in overridden }.values.toList()
     }
 
     private val patchByLoader = Collections.synchronizedMap(WeakHashMap<ClassLoader, MutableMap<String, Boolean>>())
@@ -228,7 +259,12 @@ internal class ServletShapes {
                 },
                 ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES,
             )
-            ClassInfo(reader.className.replace('/', '.'), reader.superName?.replace('/', '.'), methods)
+            ClassInfo(
+                reader.className.replace('/', '.'),
+                reader.superName?.replace('/', '.'),
+                reader.interfaces.map { it.replace('/', '.') },
+                methods,
+            )
         }
     }
 }

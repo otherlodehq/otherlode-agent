@@ -14,7 +14,7 @@ import net.bytebuddy.asm.Advice;
 
 /**
  * Runs on entry to every non-abstract {@code service(ServletRequest, ServletResponse)} a
- * servlet class declares, {@code HttpServlet}'s own included. A filter that answers first never
+ * servlet class or interface declares, {@code HttpServlet}'s own included. A filter that answers first never
  * reaches it. The module does not hook the protected {@code service(HttpServletRequest,
  * HttpServletResponse)}.
  *
