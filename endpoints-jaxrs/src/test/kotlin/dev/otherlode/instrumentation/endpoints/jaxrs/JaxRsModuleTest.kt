@@ -1,6 +1,7 @@
 package dev.otherlode.instrumentation.endpoints.jaxrs
 
 import com.example.jaxrs.fixture.ApiOrdersResource
+import com.example.jaxrs.fixture.CatalogueResource
 import com.example.jaxrs.fixture.OrdersResource
 import com.example.jaxrs.fixture.ReportsResource
 import dev.otherlode.export.EndpointDiscoverySource
@@ -17,13 +18,21 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+private val CATALOGUE_REQUESTS = listOf("count", "item/7", "named/seven", "latest", "page/3")
+
 class JaxRsModuleTest {
     @Test
     fun `registration and dispatch through a real Jersey server are tracked end to end`() {
         val endpointRegistry = JaxRsTestAgent.endpointRegistry
         val probeRegistry = JaxRsTestAgent.probeRegistry
 
-        val resourceConfig = ResourceConfig(OrdersResource::class.java, ApiOrdersResource::class.java, ReportsResource::class.java)
+        val resourceConfig =
+            ResourceConfig(
+                OrdersResource::class.java,
+                ApiOrdersResource::class.java,
+                ReportsResource::class.java,
+                CatalogueResource::class.java,
+            )
         val server = JdkHttpServerFactory.createHttpServer(URI.create("http://localhost:0/"), resourceConfig)
 
         try {
@@ -38,12 +47,14 @@ class JaxRsModuleTest {
             post(client, port, "/api/orders")
             get(client, port, "/reports/summary")
             get(client, port, "/reports/archive")
+            val catalogueStatuses = CATALOGUE_REQUESTS.associateWith { status(client, port, "/catalogue/$it") }
             val brokenStatus = status(client, port, "/reports/broken")
             val auditStatus = status(client, port, "/api/orders/7/audit")
 
             assertEquals(404, auditStatus, "audit inherits nothing under the all-or-nothing rule, so Jersey has no route for it")
 
             assertEquals(500, brokenStatus)
+            assertEquals(CATALOGUE_REQUESTS.associateWith { 200 } + ("page/3" to 404), catalogueStatuses)
 
             val endpoints = endpointRegistry.endpoints()
             val byIdentity = endpoints.associateBy { "${it.verb} ${it.routeTemplate}" }
@@ -61,6 +72,10 @@ class JaxRsModuleTest {
                     "GET /reports/summary",
                     "GET /reports/archive",
                     "GET /reports/broken",
+                    "GET /catalogue/count",
+                    "GET /catalogue/item/{id}",
+                    "GET /catalogue/named/{name}",
+                    "GET /catalogue/latest",
                 ),
                 byIdentity.keys,
             )
@@ -93,6 +108,10 @@ class JaxRsModuleTest {
                 deltasById.getValue(byIdentity.getValue("GET /reports/broken").endpointId).hitsTotal,
                 "a request whose method throws still reached it",
             )
+
+            for (template in listOf("count", "item/{id}", "named/{name}", "latest")) {
+                assertEquals(1L, deltasById.getValue(byIdentity.getValue("GET /catalogue/$template").endpointId).hitsTotal, template)
+            }
 
             assertTrue(endpointRegistry.disabledModules().isEmpty())
 
