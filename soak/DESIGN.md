@@ -165,8 +165,8 @@ fails with the evidence.
 7. **Test run.** `shop-test` leaves every finding as it was, and the never-hit
    `Pricing.applyLegacyDiscount` reads as called only by tests, naming `SoakTestDriver`. Like check 1,
    it does not judge the method while a run of its scope could be starting or a crash-cycle run could
-   hold claims back, since a starting run that is live holds its scope's zero-count claims (server
-   ADR 0092). A report then says the method was not judged.
+   hold claims back, since a starting run that is live holds its scope's zero-count claims. A report
+   then says the method was not judged.
 
 8. **Windows.** The supervisor reads every finding live every 5 seconds for 150 seconds after each
    instance start (a graceful restart, a `kill -9` restart, an upgrade and a crash cycle included),
@@ -199,7 +199,7 @@ When a check fails, fix a wrong `truth.json` entry there, and file a product def
 `soak-1` ran from T0 at 2026-11-02 21:36Z to its final report at 2026-11-09 21:41Z and wrote 28
 reports. No check that judges a claim failed: the planted answers held, no false claim appeared, and
 the counts, runs, logs and test runs passed. Check 5 failed on memory, since the bundle the week ran
-predates the hourly trim (ADR 0089). Check 8 failed on one read at 2026-11-02 21:41:12Z, which
+predates the hourly trim. Check 8 failed on one read at 2026-11-02 21:41:12Z, which
 `9a2d37c` explains. Its 5 failed reads were 404s before `soak-events` first reported.
 
 ## The smoke run of 2026-11-10

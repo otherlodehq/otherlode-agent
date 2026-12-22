@@ -40,7 +40,7 @@ jobs:
           {
             echo "A matrix test failed with the newest compiler releases (${{ steps.newest.outputs.args }})."
             echo "Most likely a release writes a shape the agent has not read. Read it with javap, extend the rules,"
-            echo "and add a Scala 3 release to scala3-read-releases.txt once the matrix passes for it (ADR 0055)."
+            echo "and add a Scala 3 release to scala3-read-releases.txt once the matrix passes for it."
           } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "::error title=Unread compiler release::a matrix test failed with the newest compiler releases"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

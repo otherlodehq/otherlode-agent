@@ -1,5 +1,5 @@
-# The Scala 3 compiler releases whose output the agent's shape rules were checked against
-# (ADR 0055). One release per line, as the .tasty header spells it after "Scala ". A Scala 3
+# The Scala 3 compiler releases whose output the agent's shape rules were checked against.
+# One release per line, as the .tasty header spells it after "Scala ". A Scala 3
 # class compiled by a release on this list that has a plumbing-named method the rules leave
 # unmarked has a hand-written one, unless the class can hold no hand-written plumbing (an enum's
 # companion or case class); a release off the list makes that method an unread shape.

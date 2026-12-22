@@ -9,9 +9,6 @@ description of the design, so it cannot go stale about the code.
 
 ## Where to look
 
-- `docs/adr/`: why each decision was made, with the options rejected. Read
-  the ADR before changing what it decided. Amendments sit at the end of a
-  record, so its opening can describe a design later replaced.
 - `AGENT-STATUS.md` in `otherlode-server`, which is private: what is in
   flight, parked or known to be wrong. This repo is public, so open work
   and plans go there, never here.
@@ -26,8 +23,6 @@ description of the design, so it cannot go stale about the code.
     `troubleshooting`: running it in production.
 
 ## Invariants
-
-A change that breaks one of these needs an ADR first.
 
 - **No silent absence.** Anything the agent does not count is reported as
   such. A fatal problem disables the agent entirely: a missing instance is
@@ -61,7 +56,7 @@ A change that breaks one of these needs an ADR first.
   master.** A reviewer that did not write the change reads the diff and
   the code it touches, without the author's reasoning, and looks for
   bugs. Fix or answer each blocking finding before the change lands. A
-  change to docs, the status file, an ADR or a copy guide alone needs none,
+  change to docs, the status file or a copy guide alone needs none,
   and nor does a code edit with no behaviour in it, such as a typo or a
   rename inside one file.
 - **A skill's process for building code applies too.** When a loaded
@@ -92,7 +87,7 @@ A change that breaks one of these needs an ADR first.
   it to one line where it fits, and never more than three. Never restate
   what the code does. Never explain why a choice was made or why one
   construct was picked over another (e.g. "use X, not Y"). That reasoning
-  goes in an ADR.
+  goes in the commit message.
 - **KDoc/Javadoc goes on public types and functions only.** A `private`
   or `internal` declaration, a member of one, and test code get none. The
   rule above covers them.
@@ -106,8 +101,6 @@ A change that breaks one of these needs an ADR first.
   complete: the code and its tests hold the full rules. A code comment
   may still name a value another component requires, as a hard
   constraint.
-- **No comment or doc comment cites an ADR.** It says what the code
-  does or must do. The reasons stay in the ADR.
 - `unslop` applies to comments too.
 - Never describe code relative to time ("now," "currently," "previously
   did X," "new in this change"). Say what the code does; git holds when.
