@@ -11,6 +11,7 @@ import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.TestMethodOrder
 import java.lang.reflect.Proxy
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -550,7 +551,7 @@ class OtherlodeEndpointsSeamTest {
         OtherlodeEndpoints.install(resolver.asResolver() as OtherlodeEndpoints.Resolver)
         val module = uniqueModule("resource-emitted")
         val exchange = Any()
-        val consumer = OtherlodeEndpoints.resourceEmitted(module, exchange, null, "resource-key", "GET", "/assets/*")
+        val consumer = OtherlodeEndpoints.resourceEmitted(module, exchange, null, null, "resource-key", "GET", "/assets/*")
 
         assertTrue(resolver.dispatchCalls.isEmpty(), "building the consumer records nothing")
         assertFalse(OtherlodeEndpoints.takeResourceServed(exchange))
@@ -575,9 +576,9 @@ class OtherlodeEndpointsSeamTest {
         val refused = Any()
         val entry = "an-entry"
 
-        OtherlodeEndpoints.resourceEmitted(module, counted, entry, "resource-key", "GET", null).accept(Any())
+        OtherlodeEndpoints.resourceEmitted(module, counted, null, entry, "resource-key", "GET", null).accept(Any())
         assertTrue(OtherlodeEndpoints.takeResourceServed(counted))
-        OtherlodeEndpoints.resourceEmitted(module, refused, null, null, null, null).accept(Any())
+        OtherlodeEndpoints.resourceEmitted(module, refused, null, null, null, null, null).accept(Any())
         assertTrue(OtherlodeEndpoints.takeResourceServed(refused), "a request that is no call is still marked")
 
         assertTrue(resolver.dispatchCalls.isEmpty(), "a given entry is never recorded again")
@@ -593,7 +594,7 @@ class OtherlodeEndpointsSeamTest {
             resolverProxy { _, _ -> throw IllegalStateException("resolver boom") } as OtherlodeEndpoints.Resolver,
         )
 
-        OtherlodeEndpoints.resourceEmitted(module, exchange, null, "resource-key", "GET", "/x").accept(Any())
+        OtherlodeEndpoints.resourceEmitted(module, exchange, null, null, "resource-key", "GET", "/x").accept(Any())
 
         assertTrue(OtherlodeEndpoints.takeResourceServed(exchange))
     }
@@ -628,6 +629,118 @@ class OtherlodeEndpointsSeamTest {
         OtherlodeEndpoints.exitRegistrationScope()
 
         assertNull(OtherlodeEndpoints.registrationScope())
+    }
+
+    @Test
+    @Order(19)
+    fun `a dispatch counts the last match of the look that found its handler, and nothing else`() {
+        val hits = recordedHits()
+        val dispatch = OtherlodeEndpoints.enterDispatch(null, false)
+        OtherlodeEndpoints.routeMatched("before the look")
+        OtherlodeEndpoints.choosingHandler()
+        OtherlodeEndpoints.handlerChosen(true)
+        OtherlodeEndpoints.exitDispatch(dispatch, false)
+        assertEquals(emptyList<Any>(), hits, "a match from before the look")
+
+        val second = OtherlodeEndpoints.enterDispatch(null, false)
+        OtherlodeEndpoints.choosingHandler()
+        OtherlodeEndpoints.routeMatched("of a look that found nothing")
+        OtherlodeEndpoints.handlerChosen(false)
+        OtherlodeEndpoints.choosingHandler()
+        OtherlodeEndpoints.routeMatched("first")
+        OtherlodeEndpoints.routeMatched("last")
+        OtherlodeEndpoints.handlerChosen(true)
+        OtherlodeEndpoints.routeMatched("while the handler runs")
+        OtherlodeEndpoints.exitDispatch(second, false)
+        assertEquals(listOf<Any>("last"), hits)
+    }
+
+    @Test
+    @Order(20)
+    fun `a dispatch whose look found nothing or threw counts nothing`() {
+        val hits = recordedHits()
+        for (threw in listOf(false, true)) {
+            val dispatch = OtherlodeEndpoints.enterDispatch(null, false)
+            OtherlodeEndpoints.choosingHandler()
+            OtherlodeEndpoints.routeMatched("matched")
+            if (!threw) OtherlodeEndpoints.handlerChosen(false)
+            OtherlodeEndpoints.exitDispatch(dispatch, false)
+        }
+        assertEquals(emptyList<Any>(), hits)
+    }
+
+    @Test
+    @Order(21)
+    fun `a resumed dispatch leaves out only what a suspended one counted`() {
+        val hits = recordedHits()
+
+        fun dispatch(
+            request: Any,
+            resumed: Boolean,
+            suspended: Boolean,
+        ) {
+            val dispatch = OtherlodeEndpoints.enterDispatch(request, resumed)
+            OtherlodeEndpoints.hitInDispatch("route")
+            OtherlodeEndpoints.exitDispatch(dispatch, suspended)
+        }
+        val finished = Any()
+        dispatch(finished, resumed = false, suspended = false)
+        dispatch(finished, resumed = true, suspended = false)
+        assertEquals(2, hits.size, "the first dispatch was not suspended")
+
+        val suspended = Any()
+        dispatch(suspended, resumed = false, suspended = true)
+        dispatch(suspended, resumed = true, suspended = false)
+        assertEquals(3, hits.size)
+    }
+
+    @Test
+    @Order(22)
+    fun `an exchange counts once per dispatch, and a new dispatch forgets the earlier match`() {
+        val hits = recordedHits()
+        val exchange = HashMap<String, Any>()
+        OtherlodeEndpoints.exchangeDispatched(exchange, false)
+        OtherlodeEndpoints.exchangeMatched(exchange, "first")
+        OtherlodeEndpoints.exchangeDispatched(exchange, false)
+        OtherlodeEndpoints.exchangeHandled(exchange)
+        assertEquals(emptyList<Any>(), hits, "a match of the earlier dispatch")
+
+        OtherlodeEndpoints.exchangeDispatched(exchange, false)
+        OtherlodeEndpoints.exchangeMatched(exchange, "second")
+        repeat(2) { OtherlodeEndpoints.exchangeHandled(exchange) }
+        assertEquals(listOf<Any>("second"), hits)
+    }
+
+    @Test
+    @Order(22)
+    fun `an exchange whose attributes can't be written still counts`() {
+        val hits = recordedHits()
+        val exchange = Collections.unmodifiableMap(HashMap<String, Any>())
+        OtherlodeEndpoints.exchangeDispatched(exchange, false)
+        OtherlodeEndpoints.exchangeMatched(exchange, "only")
+        OtherlodeEndpoints.exchangeHandled(exchange)
+        assertEquals(listOf<Any>("only"), hits)
+    }
+
+    @Test
+    @Order(23)
+    fun `a collected exchange leaves the table`() {
+        val table = OtherlodeEndpoints::class.java.getDeclaredField("EXCHANGES").also { it.isAccessible = true }.get(null)
+        val values = table.javaClass.getDeclaredField("values").also { it.isAccessible = true }.get(table) as Map<*, *>
+        repeat(1000) { OtherlodeEndpoints.exchangeDispatched(HashMap(), false) }
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (values.size > 10 && System.nanoTime() < deadline) {
+            System.gc()
+            Thread.sleep(10)
+            OtherlodeEndpoints.exchangeDispatched(HashMap(), false)
+        }
+        assertTrue(values.size <= 10, "${values.size} entries left")
+    }
+
+    private fun recordedHits(): List<Any> {
+        val resolver = RecordingResolver()
+        OtherlodeEndpoints.install(resolver.asResolver() as OtherlodeEndpoints.Resolver)
+        return resolver.hitCalls
     }
 
     private companion object {

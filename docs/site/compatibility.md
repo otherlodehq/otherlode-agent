@@ -14,9 +14,10 @@ The agent has to be there [when the JVM starts](attach). It can't attach to one 
 
 ## Module path and linked images
 
-Most applications run from the classpath, and this section doesn't apply to them. If yours runs from the module path (`java -p … -m …`) or in an image that you built with `jlink`, check two things:
+Most applications run from the classpath, and this section doesn't apply to them. If yours runs from the module path (`java -p … -m …`) or in an image that you built with `jlink`, check these:
 
-- **The agent needs the `java.net.http` module.** If neither your application nor the launch command brings it in, the agent fails to start and turns itself off. Add `--add-modules java.net.http` to the launch command, and include the module in a linked image. See [the HTTP client module is missing](troubleshooting#the-http-client-module-is-missing).
+- **A linked image needs the `java.instrument` module.** The JVM can't load any Java agent without it.
+- **On JDK 17 and 21, add `jdk.crypto.ec` to a linked image that sends over `https`.** Without it, the JVM can't connect to a server that offers only elliptic-curve key exchange. The agent then logs an `SSLHandshakeException` for each send.
 - **Some findings aren't available.** The agent sends no [class listing](classes#when-no-listing-is-sent) for an application that runs from the module path, so Otherlode can't report its classes as removed. The [static baseline](classes#what-the-scan-covers) doesn't cover modules either, so their classes are never reported as never loaded. Methods, branches and endpoints are counted as usual.
 
 ## Compilers
@@ -26,9 +27,9 @@ Compilers add methods and conditions that you didn't write, such as a data class
 | Language | Compiler releases checked |
 |---|---|
 | Java | javac 17, 21 and 25 |
-| Kotlin | kotlinc 1.9.25, 2.1.21, 2.2.21 and 2.4.21, chosen to stand for 1.9 to 2.4, each with its kotlinx.serialization plugin, and 2.1.21 and 2.2.21 also with `-language-version 1.9` |
+| Kotlin | kotlinc 1.9.25, 2.1.21, 2.2.21, 2.4.21 and 2.5.0, chosen to stand for 1.9 to 2.5, each with its kotlinx.serialization plugin, and 2.1.21 and 2.2.21 also with `-language-version 1.9` |
 | Scala 2 | scalac 2.12.18 to 2.12.21 and 2.13.14 to 2.13.18, with the full tests on 2.12.20, 2.13.15, 2.13.16 and 2.13.18 |
-| Scala 3 | Every release from 3.3.3 to 3.10.0 |
+| Scala 3 | Every release from 3.3.3 to 3.10.1 |
 
 Code from any other compiler or release is still counted. If some of it looks like compiler output that the agent doesn't recognise, the agent reports it as an [unread shape](methods-and-branches#unread-shapes), which is never called dead code, and logs a warning.
 

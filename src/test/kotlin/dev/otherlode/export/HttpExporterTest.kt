@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Timeout
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
-import java.net.http.HttpClient
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -18,7 +17,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class HttpExporterTest {
+open class HttpExporterTest {
+    protected open fun transport(): Lazy<HttpTransport> = lazy { JdkHttpTransport(Duration.ofSeconds(10)) }
+
     private var server: HttpServer? = null
     private var rawSocket: ServerSocket? = null
     private val requestCount = AtomicInteger(0)
@@ -50,6 +51,7 @@ class HttpExporterTest {
     private fun exporterFor(endpoint: String) =
         HttpExporter(
             endpoint = endpoint,
+            transport = transport(),
             maxAttempts = 5,
             initialBackoff = Duration.ofMillis(1),
             maxBackoff = Duration.ofMillis(10),
@@ -60,7 +62,7 @@ class HttpExporterTest {
         val endpoint = startServer { 202 }
         val batch = DeltaBatch(ResourceAttributes("checkout", "1.0.0", "i-1", "test", "run-1"), emptyList())
 
-        HttpExporter(endpoint = endpoint).exportDeltaBatch(batch)
+        HttpExporter(endpoint = endpoint, transport = transport()).exportDeltaBatch(batch)
 
         assertEquals(listOf<String?>(null), requestedUpgradeHeaders)
     }
@@ -156,6 +158,7 @@ class HttpExporterTest {
         val exporter =
             HttpExporter(
                 endpoint = endpoint,
+                transport = transport(),
                 maxAttempts = 2,
                 initialBackoff = Duration.ofMillis(1),
                 maxBackoff = Duration.ofMillis(1),
@@ -203,6 +206,7 @@ class HttpExporterTest {
         val exporter =
             HttpExporter(
                 endpoint = "http://localhost:${socket.localPort}",
+                transport = transport(),
                 maxAttempts = 1,
                 requestTimeout = Duration.ofSeconds(1),
             )
@@ -228,6 +232,7 @@ class HttpExporterTest {
         val exporter =
             HttpExporter(
                 endpoint = "http://localhost:${socket.localPort}",
+                transport = transport(),
                 maxAttempts = 3,
                 initialBackoff = Duration.ofMillis(1),
                 maxBackoff = Duration.ofMillis(10),
@@ -321,11 +326,75 @@ class HttpExporterTest {
     }
 
     @Test
+    fun `a redirect takes neither the payload nor the token to another address`() {
+        val elsewhere = AtomicInteger()
+        val other = HttpServer.create(InetSocketAddress("localhost", 0), 0)
+        other.createContext("/") { exchange ->
+            elsewhere.incrementAndGet()
+            exchange.sendResponseHeaders(202, -1)
+            exchange.close()
+        }
+        other.start()
+        try {
+            for (status in listOf(301, 302, 303, 307, 308)) {
+                val first = HttpServer.create(InetSocketAddress("localhost", 0), 0)
+                first.createContext("/") { exchange ->
+                    exchange.responseHeaders.add("Location", "http://localhost:${other.address.port}/v1/otherlode/deltas")
+                    exchange.sendResponseHeaders(status, -1)
+                    exchange.close()
+                }
+                first.start()
+                try {
+                    val exporter =
+                        HttpExporter(
+                            endpoint = "http://localhost:${first.address.port}",
+                            transport = transport(),
+                            authToken = "secret-token",
+                        )
+
+                    val failure = assertFailsWith<ExportFailedException> { exporter.exportDeltaBatch(emptyBatch) }
+
+                    assertEquals(status, failure.statusCode)
+                } finally {
+                    first.stop(0)
+                }
+            }
+            assertEquals(0, elsewhere.get())
+        } finally {
+            other.stop(0)
+        }
+    }
+
+    @Test
+    fun `a connection dropped with no answer is one attempt, not a request sent twice`() {
+        val socket = ServerSocket(0)
+        rawSocket = socket
+        val connections = AtomicInteger()
+        thread(isDaemon = true) {
+            try {
+                while (!socket.isClosed) {
+                    socket.accept().use {
+                        connections.incrementAndGet()
+                        it.getInputStream().read()
+                    }
+                }
+            } catch (_: IOException) {
+            }
+        }
+        val exporter = HttpExporter(endpoint = "http://localhost:${socket.localPort}", transport = transport(), maxAttempts = 1)
+
+        assertFailsWith<IOException> { exporter.exportDeltaBatch(emptyBatch) }
+
+        assertEquals(1, connections.get())
+    }
+
+    @Test
     fun `a connection failure is not a refusal`() {
         val closed = ServerSocket(0).use { it.localPort }
         val exporter =
             HttpExporter(
                 endpoint = "http://localhost:$closed",
+                transport = transport(),
                 maxAttempts = 2,
                 initialBackoff = Duration.ofMillis(1),
                 maxBackoff = Duration.ofMillis(1),
@@ -356,6 +425,7 @@ class HttpExporterTest {
         val exporter =
             HttpExporter(
                 endpoint = endpoint,
+                transport = transport(),
                 authToken = "secret-token",
                 maxAttempts = 5,
                 initialBackoff = Duration.ofMillis(1),
@@ -380,6 +450,7 @@ class HttpExporterTest {
         val exporter =
             HttpExporter(
                 endpoint = "http://localhost:1",
+                transport = transport(),
                 authToken = "tok\u0001marker\u200B",
                 maxAttempts = 5,
                 initialBackoff = Duration.ofSeconds(30),
@@ -434,6 +505,7 @@ class HttpExporterTest {
         val exporter =
             HttpExporter(
                 endpoint = "http://localhost:${socket.localPort}",
+                transport = transport(),
                 maxAttempts = 2,
                 initialBackoff = Duration.ofMillis(1),
                 maxBackoff = Duration.ofMillis(1),
@@ -490,8 +562,8 @@ class HttpExporterTest {
     fun `constructing an exporter builds no client, and the first export builds it once`() {
         val endpoint = startServer { 202 }
         val built = AtomicInteger()
-        val client = lazy { built.incrementAndGet().let { HttpClient.newHttpClient() } }
-        val exporter = HttpExporter(endpoint = endpoint, httpClient = client)
+        val client = lazy { built.incrementAndGet().let { transport().value } }
+        val exporter = HttpExporter(endpoint = endpoint, transport = client)
         assertEquals(0, built.get())
 
         val batch = DeltaBatch(ResourceAttributes("checkout", "1.0.0", "i-1", "test", "run-1"), emptyList())
@@ -505,9 +577,9 @@ class HttpExporterTest {
     fun `two exporters sharing one lazy client build one client between them`() {
         val endpoint = startServer { 202 }
         val built = AtomicInteger()
-        val client = lazy { built.incrementAndGet().let { HttpClient.newHttpClient() } }
-        val first = HttpExporter(endpoint = endpoint, httpClient = client)
-        val second = HttpExporter(endpoint = endpoint, httpClient = client, maxAttempts = 1)
+        val client = lazy { built.incrementAndGet().let { transport().value } }
+        val first = HttpExporter(endpoint = endpoint, transport = client)
+        val second = HttpExporter(endpoint = endpoint, transport = client, maxAttempts = 1)
         val batch = DeltaBatch(ResourceAttributes("checkout", "1.0.0", "i-1", "test", "run-1"), emptyList())
 
         first.exportDeltaBatch(batch)

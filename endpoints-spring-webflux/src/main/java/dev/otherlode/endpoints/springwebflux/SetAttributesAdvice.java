@@ -10,14 +10,16 @@ import org.springframework.web.cors.reactive.CorsUtils;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
  * Runs on entry to {@code RouterFunctionMapping.setAttributes(Map, ServerRequest,
  * HandlerFunction)}, which functional routing calls once it has matched a request to a route and
- * before the handler runs. A CORS preflight counts nothing.
+ * before the handler runs. The advice passes that route to {@link OtherlodeEndpoints#exchangeMatched}.
+ * A CORS preflight passes nothing.
  *
- * <p>{@link ResourceLookupAdvice} counts a request a {@code resources(pattern, location)} route
- * matched, and marks the request's exchange. This advice counts a {@code resources(predicate,
+ * <p>{@link ResourceLookupAdvice} covers a request a {@code resources(pattern, location)} route
+ * matched, and marks the request's exchange. This advice looks up a {@code resources(predicate,
  * resource)} route under its own key.
  *
  * <p>The join names the method functional routing invokes. A handler whose class is not hidden
@@ -48,24 +50,36 @@ public class SetAttributesAdvice {
             @Advice.Argument(1) ServerRequest request,
             @Advice.Argument(2) Object handlerFunction) {
         try {
+            Object patternValue = attributes.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE);
+            Object[] patterns = OtherlodeEndpoints.patternsOfDispatch(attributes, attributes, patternValue);
+            OtherlodeEndpoints.forgetPatterns(attributes);
             boolean resourceServed = OtherlodeEndpoints.takeResourceServed(request.exchange());
-            if (handlerFunction == null || resourceServed) return;
+            if (handlerFunction == null || resourceServed || !OtherlodeEndpoints.isExchangeDispatched(attributes)) return;
 
             if (CorsUtils.isPreFlightRequest(request.exchange().getRequest())) return;
             HttpMethod httpMethod = request.method();
 
-            Object patternValue = attributes.get(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE);
-            if (patternValue == null) return;
-            String pattern =
-                    patternValue instanceof String
-                            ? (String) patternValue
-                            : ((PathPattern) patternValue).getPatternString();
-
+            if (patterns.length == 0) return;
+            Object own = patterns[0];
+            for (int i = 1; i < patterns.length; i++) {
+                try {
+                    own = ((PathPattern) own).combine((PathPattern) patterns[i]);
+                } catch (RuntimeException e) {
+                    // PathPattern.combine refuses some pairs, such as "/*.html" with "/a/**".
+                    String joined = (own + "/" + patterns[i]).replaceAll("/+", "/");
+                    try {
+                        own = new PathPatternParser().parse(joined);
+                    } catch (RuntimeException notAPattern) {
+                        own = joined;
+                    }
+                }
+            }
+            String pattern = own instanceof String ? (String) own : ((PathPattern) own).getPatternString();
             String verb = httpMethod == null ? "*" : httpMethod.name();
 
             if (RESOURCE_HANDLER_FUNCTION.equals(handlerFunction.getClass().getName())) {
                 Object resource = OtherlodeEndpoints.lookup(MODULE, List.of(PREDICATE_RESOURCE_KEY, pattern, verb));
-                if (resource != null) OtherlodeEndpoints.hit(resource);
+                if (resource != null) OtherlodeEndpoints.exchangeMatched(attributes, resource);
                 return;
             }
 
@@ -108,7 +122,7 @@ public class SetAttributesAdvice {
                     OtherlodeEndpoints.attachHandler(MODULE, entry, handlerClass, handlerMethod, handlerDescriptor);
                 }
             }
-            OtherlodeEndpoints.hit(entry);
+            OtherlodeEndpoints.exchangeMatched(attributes, entry);
         } catch (Throwable t) {
             OtherlodeEndpoints.moduleFailed(MODULE, t);
         }

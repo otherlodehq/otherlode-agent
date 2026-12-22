@@ -34,6 +34,14 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    val agentJar = rootProject.tasks.named<Jar>("shadowJar").flatMap { it.archiveFile }
+    val springBootJar = project(":demo-spring").layout.buildDirectory.file("libs/demo-spring.jar")
+    dependsOn(":demo-spring:bootJar")
+    inputs.files(agentJar, springBootJar).withPathSensitivity(PathSensitivity.NONE).withPropertyName("springBootRunJars")
+    doFirst {
+        systemProperty("demo.agentJar", agentJar.get().asFile.absolutePath)
+        systemProperty("demo.springBootJar", springBootJar.get().asFile.absolutePath)
+    }
 }
 
 kotlin {

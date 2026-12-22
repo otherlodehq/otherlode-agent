@@ -61,10 +61,43 @@ internal object SwitchLowering {
         return Scan(readings, unreadCollisions)
     }
 
+    fun subjectBoxingJumps(
+        insns: List<Insn>,
+        indexOfLabel: Map<Label, Int>,
+    ): List<Int> {
+        fun target(
+            index: Int,
+            opcode: Int,
+        ): Int? = (insns[index] as? Insn.Jump)?.takeIf { it.opcode == opcode }?.let { indexOfLabel[it.target] }
+
+        return (BOXED_SUBJECT_LENGTH until insns.size)
+            .filter { call ->
+                val helper = insns[call] as? Insn.MethodCall
+                val box = insns[call - 1] as? Insn.MethodCall
+                helper != null && isThrowNoWhenBranch(helper.owner, helper.name) &&
+                    box != null && isCoroutineBooleanBox(box.owner, box.name, box.descriptor) &&
+                    insns[call - 2] == Insn.Plain(Opcodes.ICONST_0) && target(call - 3, Opcodes.GOTO) == call - 1 &&
+                    insns[call - 4] == Insn.Plain(Opcodes.ICONST_1) && target(call - 5, Opcodes.IFEQ) == call - 2 &&
+                    (insns[call - 6] as? Insn.Var)?.opcode == Opcodes.ILOAD
+            }.map { it - 5 }
+    }
+
+    fun isCoroutineBooleanBox(
+        ownerInternalName: String,
+        methodName: String,
+        descriptor: String,
+    ): Boolean =
+        ownerInternalName.endsWith(COROUTINE_BOXING_SUFFIX) && methodName == "boxBoolean" && descriptor == "(Z)Ljava/lang/Boolean;"
+
     fun switchesOnStringHashCode(
         insns: List<Insn>,
         index: Int,
     ): Boolean = insns.getOrNull(index - 1) == STRING_HASH_CODE
+
+    fun isThrowNoWhenBranch(
+        ownerInternalName: String,
+        methodName: String,
+    ): Boolean = ownerInternalName.endsWith(THROW_NO_WHEN_BRANCH_SUFFIX) && methodName == "throwNoWhenBranchMatchedException"
 
     fun isEnumMapRead(insn: Insn): Boolean =
         insn is Insn.Field &&
@@ -324,10 +357,20 @@ internal object SwitchLowering {
                 if (hasNullCheck) {
                     lowering += nullCheck
                     nullable = true
-                    subjectEnd = nullCheck - 1
+                    val load = nullCheck - 2
+                    val stored = varAt(load, Opcodes.ALOAD)
+                    val isThrownSubject =
+                        stored != null && varAt(load - 1, Opcodes.ASTORE) == stored &&
+                            throwsNoBranchFor(defaultOf(switch)) == stored
+                    subjectEnd = if (isThrownSubject) load - 1 else nullCheck - 1
                 } else {
                     subjectEnd = mapIndex
                 }
+            } else if (isMapField(switch - 4, KOTLIN_MAP_OWNER_SUFFIX, KOTLIN_MAP_PREFIX)) {
+                mapIndex = switch - 4
+                val stored = varAt(switch - 3, Opcodes.ALOAD) ?: return null
+                if (varAt(mapIndex - 1, Opcodes.ASTORE) != stored) return null
+                subjectEnd = mapIndex - 1
             } else {
                 val depth = depthAt.getOrNull(switch - 2) ?: return null
                 if (depth < 2) return null
@@ -389,6 +432,7 @@ internal object SwitchLowering {
         }
 
         private fun throwsOnly(switch: Int): Boolean {
+            if (throwsNoBranchFor(defaultOf(switch)) != null) return true
             val start = at(defaultOf(switch)) ?: return false
             val created = (insns.getOrNull(start) as? Insn.TypeOp)?.takeIf { it.opcode == Opcodes.NEW }?.type ?: return false
             if (!plainAt(start + 1, Opcodes.DUP)) return false
@@ -409,6 +453,16 @@ internal object SwitchLowering {
                 }
             return insns.getOrNull(constructor) == Insn.MethodCall(Opcodes.INVOKESPECIAL, created, "<init>", descriptor) &&
                 plainAt(constructor + 1, Opcodes.ATHROW)
+        }
+
+        private fun throwsNoBranchFor(target: Label): Int? {
+            val start = at(target) ?: return null
+            val subject = varAt(start, Opcodes.ALOAD) ?: return null
+            val helper = insns.getOrNull(start + 1) as? Insn.MethodCall ?: return null
+            return subject.takeIf {
+                helper.opcode == Opcodes.INVOKESTATIC && isThrowNoWhenBranch(helper.owner, helper.name) &&
+                    helper.descriptor == "(Ljava/lang/Object;)Ljava/lang/Void;"
+            }
         }
 
         private fun simpleName(type: Type): String? =
@@ -432,6 +486,9 @@ internal object SwitchLowering {
 
     private const val MAX_GOTO_CHAIN = 8
 
+    private const val BOXED_SUBJECT_LENGTH = 6
+    private const val COROUTINE_BOXING_SUFFIX = "/coroutines/jvm/internal/Boxing"
+
     private const val MAX_BUCKET_CHAIN = 1000
 
     private const val COVERAGE_PROBE_LENGTH = 4
@@ -444,6 +501,7 @@ internal object SwitchLowering {
 
     // Matched by suffix because the shaded jar relocates `kotlin/` in string literals.
     private const val NO_WHEN_BRANCH_SUFFIX = "/NoWhenBranchMatchedException"
+    private const val THROW_NO_WHEN_BRANCH_SUFFIX = "/ThrowNoWhenBranchMatchedExceptionKt"
     private const val JAVAC_MAP_PREFIX = "\$SwitchMap\$"
     private const val KOTLIN_MAP_PREFIX = "\$EnumSwitchMapping\$"
     private const val KOTLIN_MAP_OWNER_SUFFIX = "\$WhenMappings"

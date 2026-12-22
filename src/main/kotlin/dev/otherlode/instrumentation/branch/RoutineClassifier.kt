@@ -376,6 +376,7 @@ internal class RoutineClassifier(
             opcode in Opcodes.IRETURN..Opcodes.RETURN -> Step.RETURN
             opcode == Opcodes.ATHROW -> Step.THROW
             opcode == Opcodes.INVOKEDYNAMIC -> if (isStringConcat(operand as? CalledMethod)) Step.THROW_PATH else Step.OTHER
+            boxesForNoWhenBranch(ordinal) -> Step.THROW_PATH
             opcode in Opcodes.INVOKEVIRTUAL..Opcodes.INVOKEINTERFACE -> callStep(operand as? CalledMethod)
             opcode == Opcodes.NEW -> newStep(operand as? String)
             isPlain(opcode) -> Step.PLAIN
@@ -384,12 +385,23 @@ internal class RoutineClassifier(
         }
     }
 
+    private fun boxesForNoWhenBranch(ordinal: Int): Boolean {
+        val boxed = instructions.operands[ordinal] as? CalledMethod ?: return false
+        val next = instructions.operands.getOrNull(ordinal + 1) as? CalledMethod ?: return false
+        val boxes =
+            boxed.owner == BOOLEAN && boxed.name == "valueOf" && boxed.descriptor == "(Z)Ljava/lang/Boolean;" ||
+                SwitchLowering.isCoroutineBooleanBox(boxed.owner, boxed.name, boxed.descriptor)
+        return boxes &&
+            SwitchLowering.isThrowNoWhenBranch(next.owner, next.name)
+    }
+
     private fun callStep(called: CalledMethod?): Step {
         if (called == null) return Step.OTHER
         val owner = called.owner
         val name = called.name
         return when {
             owner.endsWith(INTRINSICS_SUFFIX) && name in THROWING_INTRINSICS -> Step.THROW
+            SwitchLowering.isThrowNoWhenBranch(owner, name) -> Step.THROW
             owner.endsWith(INTRINSICS_SUFFIX) && name == "stringPlus" -> Step.THROW_PATH
             owner == STRING_BUILDER && (name == "<init>" || name == "append" || name == "toString") -> Step.THROW_PATH
             owner == STRING && name == "valueOf" -> Step.THROW_PATH
@@ -430,6 +442,7 @@ internal class RoutineClassifier(
         const val STRING_BUILDER = "java/lang/StringBuilder"
         const val STRING = "java/lang/String"
         const val OBJECT = "java/lang/Object"
+        const val BOOLEAN = "java/lang/Boolean"
         const val THROWABLE = "java/lang/Throwable"
 
         const val LEAD_UP = 4

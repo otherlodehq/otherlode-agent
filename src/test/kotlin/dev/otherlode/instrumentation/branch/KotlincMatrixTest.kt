@@ -5,6 +5,7 @@ import dev.otherlode.export.CallEdge
 import dev.otherlode.export.ConditionPart
 import dev.otherlode.export.ConditionPartKind
 import dev.otherlode.export.GeneratedBy
+import dev.otherlode.export.RoutineKind
 import dev.otherlode.instrumentation.CompilerFixtures
 import net.bytebuddy.jar.asm.ClassReader
 import net.bytebuddy.jar.asm.ClassVisitor
@@ -627,6 +628,51 @@ class KotlincMatrixTest {
             "labels follow the map class, and the throwing default is not listed",
         )
         assertTrue(exhaustive.site.throwingDefault)
+        assertEquals(listOf(code("color")), exhaustive.site.condition)
+    }
+
+    @ParameterizedTest(name = "kotlinc {0}")
+    @MethodSource("versions")
+    fun `a when over an enum keeps its labels and subject however kotlinc holds the subject`(version: String) {
+        val analysis = CompilerFixtures.kotlinc(version).analyzeBranches("Switches")
+
+        fun read(method: String) = kept(analysis, method).single().let { Triple(outcomes(it), it.site.condition, it.site.throwingDefault) }
+
+        val all = listOf("RED", "BLUE", "GREEN")
+        assertEquals(Triple(all, listOf(code("holder.color")), true), read("enumProperty"))
+        assertEquals(Triple(all, listOf(code("holder.color")), true), read("enumSubjectVal"))
+        assertEquals(
+            Triple(listOf("RED", "BLUE", "default"), listOf(code("holder.color")), false),
+            read("enumSubjectValWithElse"),
+        )
+        assertEquals(Triple(listOf("null") + all, listOf(code("color")), true), read("enumNullable"))
+    }
+
+    @ParameterizedTest(name = "kotlinc {0}")
+    @MethodSource("versions")
+    fun `the side of an exhaustive when that only throws is THROW_ONLY`(version: String) {
+        val analysis = CompilerFixtures.kotlinc(version).analyzeBranches("Switches")
+
+        val methods =
+            listOf("sealedWhen", "sealedSubjectVal", "booleanWhen", "suspendBooleanWhen", "nullableBooleanWhen", "sealedInInlinedDefault")
+        for (method in methods) {
+            val routines = kept(analysis, method).map { site -> site.outcomes.map { it.routine } }
+            assertEquals(1, routines.last().count { it == RoutineKind.THROW_ONLY }, "$method: $routines")
+            assertEquals(1, routines.flatten().count { it == RoutineKind.THROW_ONLY }, "$method: $routines")
+        }
+        assertEquals(2, kept(analysis, "suspendBooleanWhen").size)
+    }
+
+    @ParameterizedTest(name = "kotlinc {0}")
+    @MethodSource("versions")
+    fun `an exhaustive when over an enum in an inlined default argument lists no default`(version: String) {
+        val analysis = CompilerFixtures.kotlinc(version).analyzeBranches("Switches")
+
+        for (method in listOf("enumInInlinedDefault", "enumNameInInlinedDefault")) {
+            val site = kept(analysis, method).single()
+            assertEquals(listOf("RED", "GREEN", "BLUE"), outcomes(site), method)
+            assertTrue(site.site.throwingDefault, method)
+        }
     }
 
     @ParameterizedTest(name = "kotlinc {0}")

@@ -98,34 +98,13 @@ The exception under the line gives the cause:
 - `bootstrap holder jar not found on the agent classpath at META-INF/otherlode/bootstrap-jar.bin`: the agent jar is damaged or isn't the published one. [Download it again](attach#get-the-agent-jar).
 - `appended the bootstrap holder jar but dev.otherlode.bootstrap.OtherlodeProbeArrays is still not loadable`: this is a bug. [Report it](#lines-that-point-to-a-bug-in-the-agent).
 
-### The HTTP client module is missing
-
-```text
-otherlode: agent failed to start and is disabled for this JVM
-java.lang.NoClassDefFoundError: java/net/http/HttpTimeoutException
-```
-
-The agent sends with the JDK's HTTP client, which is in the `java.net.http` module. An application that runs from the classpath of a full JDK has it. These may not:
-
-- **An application that runs from the module path**, when none of its modules needs `java.net.http`. Add the module to the launch command:
-
-  ```bash
-  java --add-modules java.net.http \
-  	-javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=includePackages=com.acme.shop \
-  	-p mods -m com.acme.shop/com.acme.shop.ShopApplication
-  ```
-
-- **An image built with `jlink`.** Build it again with `java.net.http` in its `--add-modules` list. If the image starts your application as a module, add `--add-modules java.net.http` to the launch command too. The flag alone doesn't help an image that lacks the module: the JVM then exits with `Module java.net.http not found`.
-
-[Module path and linked images](compatibility#module-path-and-linked-images) says what else is different in such a JVM.
-
 ### Another startup failure
 
 ```text
 otherlode: agent failed to start and is disabled for this JVM
 ```
 
-A stack trace follows. If it says `NoClassDefFoundError: java/net/http/...`, see [the HTTP client module is missing](#the-http-client-module-is-missing). Anything else is a bug in the agent, so [report it](#lines-that-point-to-a-bug-in-the-agent).
+A stack trace follows. This is a bug in the agent, so [report it](#lines-that-point-to-a-bug-in-the-agent).
 
 ### The agent is switched off
 
@@ -209,7 +188,7 @@ A service that has only just started appears in Otherlode before its counts are 
 
 ### The connection fails
 
-The exception is a `java.net.ConnectException` or a timeout. It can take several seconds to appear, because the agent tries up to 5 times first.
+The exception is a `java.net.ConnectException`, a `java.net.UnknownHostException` or a timeout. It can take several seconds to appear, because the agent tries up to 5 times first.
 
 - **You set no `exportUrl`.** The agent then sends to `http://localhost:4319`, which reaches nothing in a container with no collector in it.
 - **The address isn't reachable.** Run `curl` against the same URL from the same host or pod.
@@ -548,16 +527,15 @@ These have a meaning of their own:
 | `otherlode: endpoint module <name> bound 8192 request keys at dispatch, its limit; a request with a new key still counts, and the agent resolves its endpoint again each time` | Nothing is lost, and there is nothing to fix |
 | `otherlode: handler lambdas and method references will not be named on this JVM: <reason>` | Endpoints are counted, but one that is handled by a lambda doesn't show which method that is |
 | `otherlode: jaxrs: <class>#<method> inherits conflicting JAX-RS annotations from more than one interface, using <interface>` | The agent picked one of two interfaces that disagree about the route. Remove the conflict |
-| `otherlode: endpoint module discovery stopped early` | Some modules couldn't be loaded, so their frameworks have no endpoints. [Report it](#lines-that-point-to-a-bug-in-the-agent) |
+| `otherlode: endpoint module discovery stopped early` | The agent couldn't load some modules, and reports each one as [disabled](endpoints#modules-that-switch-themselves-off). [Report it](#lines-that-point-to-a-bug-in-the-agent) |
 
 ### The agent runs but reports no endpoints
 
 ```text
 otherlode: endpoint instrumentation failed to install, continuing without endpoint tracking
-otherlode: endpoint module discovery failed, continuing without endpoint tracking
 ```
 
-No endpoint is counted in this process, and methods and branches still are. After the second line, the agent can't even tell Otherlode which modules are missing, so the service looks like one with no endpoints. [Report either line](#lines-that-point-to-a-bug-in-the-agent) with its stack trace.
+No endpoint is counted in this process, and methods and branches still are. The agent reports every endpoint module as disabled, so Otherlode claims no endpoint of the service as never called. [Report the line](#lines-that-point-to-a-bug-in-the-agent) with its stack trace.
 
 ## A count went backward
 

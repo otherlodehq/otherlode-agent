@@ -13,8 +13,8 @@ import org.springframework.web.util.pattern.PathPattern;
 
 /**
  * Runs on exit from {@code AbstractUrlHandlerMapping.lookupHandler(PathContainer,
- * ServerWebExchange)}, the dispatch point shared by every URL-mapped handler mapping. A CORS
- * preflight counts nothing.
+ * ServerWebExchange)}, the lookup shared by every URL-mapped handler mapping. The advice passes the
+ * route to {@link OtherlodeEndpoints#exchangeMatched}. A CORS preflight passes nothing.
  *
  * <p>A miss means a handler this module did not see register, and the advice records the dispatch.
  */
@@ -31,7 +31,7 @@ public class LookupHandlerAdvice {
             if (handler == null) return;
             ServerHttpRequest request = exchange.getRequest();
             HttpMethod requestMethod = request.getMethod();
-            if (CorsUtils.isPreFlightRequest(request)) return;
+            if (CorsUtils.isPreFlightRequest(request) || !OtherlodeEndpoints.isExchangeDispatched(exchange.getAttributes())) return;
 
             Object best = exchange.getAttributes().get(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
             if (!(best instanceof PathPattern)) return;
@@ -43,7 +43,7 @@ public class LookupHandlerAdvice {
                 String handlerClassName = ClassUtils.getUserClass(handler.getClass()).getName();
                 entry = OtherlodeEndpoints.recordDispatch(MODULE, key, "*", pattern, null, handlerClassName);
             }
-            OtherlodeEndpoints.hit(entry);
+            OtherlodeEndpoints.exchangeMatched(exchange.getAttributes(), entry);
         } catch (Throwable t) {
             OtherlodeEndpoints.moduleFailed(MODULE, t);
         }

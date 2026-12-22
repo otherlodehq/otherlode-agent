@@ -13,29 +13,51 @@ import java.util.ServiceLoader
 object EndpointModules {
     private val log by agentLogger(EndpointModules::class.java.name)
 
-    /** The modules found on [classLoader], sorted by name. */
-    fun discover(classLoader: ClassLoader = EndpointModules::class.java.classLoader): List<EndpointModule> {
-        val modules = mutableListOf<EndpointModule>()
-        val iterator = ServiceLoader.load(EndpointModule::class.java, classLoader).iterator()
-        while (hasNextSafely(iterator)) {
-            nextSafely(iterator)?.let { modules += it }
-        }
-        return modules.sortedBy { it.name }
+    /** The names of the modules in the agent jar, sorted. */
+    internal val SHIPPED: List<String> =
+        listOf(
+            "javalin-6",
+            "javalin-7",
+            "jaxrs",
+            "jdk-httpserver",
+            "ktor-2",
+            "ktor-3",
+            "micronaut",
+            "micronaut-3",
+            "otel",
+            "servlet",
+            "spring-webflux",
+            "spring-webmvc",
+            "vertx-web",
+        )
+
+    internal class Found(
+        val modules: List<EndpointModule>,
+        val failure: Throwable? = null,
+    ) {
+        val lost: List<String> = if (failure == null) emptyList() else SHIPPED - modules.map { it.name }.toSet()
     }
 
-    private fun hasNextSafely(iterator: Iterator<EndpointModule>): Boolean =
-        try {
-            iterator.hasNext()
-        } catch (e: ServiceConfigurationError) {
-            log.log(Level.WARNING, "otherlode: endpoint module discovery stopped early", e)
-            false
-        }
+    /** The modules found on [classLoader], sorted by name. */
+    fun discover(classLoader: ClassLoader = EndpointModules::class.java.classLoader): List<EndpointModule> = search(classLoader).modules
 
-    private fun nextSafely(iterator: Iterator<EndpointModule>): EndpointModule? =
+    internal fun search(classLoader: ClassLoader = EndpointModules::class.java.classLoader): Found {
+        val modules = mutableListOf<EndpointModule>()
+        var failure: Throwable? = null
         try {
-            iterator.next()
-        } catch (e: ServiceConfigurationError) {
-            log.log(Level.WARNING, "otherlode: an endpoint module provider failed to load and will be skipped", e)
-            null
+            val providers = ServiceLoader.load(EndpointModule::class.java, classLoader).iterator()
+            while (providers.hasNext()) {
+                try {
+                    modules += providers.next()
+                } catch (e: ServiceConfigurationError) {
+                    log.log(Level.WARNING, "otherlode: an endpoint module provider failed to load and will be skipped", e)
+                    failure = e
+                }
+            }
+        } catch (e: Throwable) {
+            log.log(Level.WARNING, "otherlode: endpoint module discovery stopped early", e)
+            failure = e
         }
+        return Found(modules.sortedBy { it.name }, failure)
+    }
 }

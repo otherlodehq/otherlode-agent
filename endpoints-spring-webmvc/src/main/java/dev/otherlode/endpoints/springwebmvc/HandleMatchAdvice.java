@@ -3,24 +3,17 @@ package dev.otherlode.endpoints.springwebmvc;
 import dev.otherlode.bootstrap.OtherlodeEndpoints;
 import java.util.Iterator;
 import java.util.List;
-import javax.servlet.DispatcherType;
 import javax.servlet.http.HttpServletRequest;
 import net.bytebuddy.asm.Advice;
 import org.springframework.web.bind.annotation.RequestMethod;
-import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.mvc.condition.PathPatternsRequestCondition;
 import org.springframework.web.servlet.mvc.condition.PatternsRequestCondition;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 
 /**
  * Runs on entry to {@code RequestMappingInfoHandlerMapping.handleMatch(RequestMappingInfo, String,
- * HttpServletRequest)}, Spring MVC's dispatch point.
- *
- * <p>A lookup that is not a call of the route it matches counts nothing: one made by {@code
- * HandlerMappingIntrospector}, an async redispatch, a CORS preflight, a lookup made before {@code
- * DispatcherServlet.doService} set {@code DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE} on
- * the request, and a second lookup on a {@code REQUEST} dispatch that already carries {@code
- * HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE}. A forward or an include counts.
+ * HttpServletRequest)}, and passes the route it matched to {@link OtherlodeEndpoints#routeMatched}.
+ * A lookup the dispatcher did not make, and a CORS preflight, pass nothing.
  *
  * <p>The advice compiles against the {@code javax} servlet types, and the module binds it to the
  * {@code jakarta} ones by prefix.
@@ -30,9 +23,6 @@ import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
  */
 public class HandleMatchAdvice {
     private static final String MODULE = "spring-webmvc";
-    private static final String INTROSPECTOR_REQUEST =
-            "org.springframework.web.servlet.handler.HandlerMappingIntrospector$AttributesPreservingRequest";
-    private static final String DISPATCHER_CONTEXT = "org.springframework.web.servlet.DispatcherServlet.CONTEXT";
 
     // Advice inlines only this method's bytecode, so a helper call here would stay a real call that
     // the target loader cannot resolve. Keep the body flat.
@@ -41,11 +31,7 @@ public class HandleMatchAdvice {
             @Advice.Argument(0) RequestMappingInfo info,
             @Advice.Argument(2) HttpServletRequest request) {
         try {
-            if (INTROSPECTOR_REQUEST.equals(request.getClass().getName())
-                    || request.getAttribute(DISPATCHER_CONTEXT) == null
-                    || request.getDispatcherType() == DispatcherType.ASYNC
-                    || (request.getDispatcherType() == DispatcherType.REQUEST
-                            && request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) != null)
+            if (!OtherlodeEndpoints.isChoosingHandler()
                     || ("OPTIONS".equals(request.getMethod())
                             && request.getHeader("Origin") != null
                             && request.getHeader("Access-Control-Request-Method") != null)) {
@@ -75,7 +61,7 @@ public class HandleMatchAdvice {
             if (entry == null) {
                 entry = OtherlodeEndpoints.recordDispatch(MODULE, key, verb, pattern, null, null);
             }
-            OtherlodeEndpoints.hit(entry);
+            OtherlodeEndpoints.routeMatched(entry);
         } catch (Throwable t) {
             OtherlodeEndpoints.moduleFailed(MODULE, t);
         }

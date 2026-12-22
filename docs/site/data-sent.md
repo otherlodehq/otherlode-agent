@@ -51,7 +51,8 @@ It carries these headers:
 | `Content-Type` | `application/x-protobuf` |
 | `Authorization` | `Bearer <authToken>`, when you set `authToken` |
 | `User-Agent` | The JDK's default, such as `Java-http-client/21.0.13.1`, which gives your Java version |
-| `Host`, `Content-Length` | Set by the JDK's HTTP client |
+| `Host`, `Content-Length` | The receiver's address, and the size of the payload |
+| `Connection` | `close`, only on a JVM without the `java.net.http` module |
 
 Requests use HTTP/1.1. The agent goes through the JVM's proxy settings and trusts the JVM's truststore. It follows no redirect, so the payload and the token go only to the address you set. [`exportUrl`](configuration#exporturl) and [`authToken`](configuration#authtoken) cover how to set the token safely, the warning for a token sent over plain `http`, and the URLs the agent refuses.
 

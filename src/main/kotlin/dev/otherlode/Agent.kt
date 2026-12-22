@@ -142,6 +142,7 @@ object Agent {
         instrumentation: Instrumentation,
         addShutdownHook: (Thread) -> Unit = { Runtime.getRuntime().addShutdownHook(it) },
         startWorker: (Thread) -> Unit = Thread::start,
+        searchModules: () -> EndpointModules.Found = EndpointModules::search,
     ): Running? {
         val config =
             AgentConfig.parse(
@@ -190,11 +191,20 @@ object Agent {
 
         // Discover before the method tier installs, since its analysis writes the forwarder table
         // for these modules' handler interfaces.
-        val endpointSelection = discoverEndpointModules(config)
-        endpointSelection?.keptOff?.forEach {
+        val endpointSelection =
+            selectEndpointModules(
+                searchModules(),
+                config.endpointsEnabled,
+                config.otelBridgeEnabled,
+                config.disabledEndpointModules,
+            )
+        endpointSelection.keptOff.forEach {
             endpointRegistry.recordDisabledModule(it.name, it.reason, DisabledEndpointModuleKind.CONFIGURED_OFF)
         }
-        val endpointModules = endpointSelection?.installed?.takeIf { it.isNotEmpty() }
+        endpointSelection.lost.forEach {
+            endpointRegistry.recordDisabledModule(it.name, it.reason, DisabledEndpointModuleKind.UNSPECIFIED)
+        }
+        val endpointModules = endpointSelection.installed.takeIf { it.isNotEmpty() }
         val handlerForwarders = HandlerForwarders(endpointModules.orEmpty().flatMapTo(sortedSetOf()) { it.handlerInterfaces })
 
         val classFileCache = ClassFileByteCache()
@@ -238,10 +248,12 @@ object Agent {
                 endpointInstrumentation = instance
             } catch (e: Throwable) {
                 log.log(Level.ERROR, "otherlode: endpoint instrumentation failed to install, continuing without endpoint tracking", e)
+                val reason = "the endpoint modules failed to install: ${e.javaClass.name}"
+                endpointModules.forEach { endpointRegistry.recordDisabledModule(it.name, reason, DisabledEndpointModuleKind.UNSPECIFIED) }
             }
         } else if (!config.endpointsEnabled) {
             log.log(Level.INFO, "otherlode: endpointsEnabled=false, no framework's endpoints will be instrumented")
-        } else if (endpointSelection != null && endpointSelection.keptOff.isEmpty()) {
+        } else if (endpointSelection.keptOff.isEmpty()) {
             log.log(Level.INFO, "otherlode: no endpoint modules were discovered, no framework's endpoints will be instrumented")
         }
 
@@ -262,9 +274,9 @@ object Agent {
                 classListingWatch = watch
             }
             val resource = ResourceAttributes.forNewRun(config)
-            val httpClient = HttpExporter.lazyClient()
+            val transport = HttpExporter.lazyTransport()
             val ingestNotices = IngestNotices()
-            val exporter = HttpExporter(config.exportUrl, config.authToken, httpClient, notices = ingestNotices)
+            val exporter = HttpExporter(config.exportUrl, config.authToken, transport, notices = ingestNotices)
 
             fun stamped(sender: Exporter): Exporter = ManifestConfirmedExporter(sender) { registry.manifestConfirmed }
             val staticBaselineSender =
@@ -273,7 +285,7 @@ object Agent {
                         stamped(exporter),
                         retryExporter =
                             stamped(
-                                HttpExporter(config.exportUrl, config.authToken, httpClient, maxAttempts = 1, notices = ingestNotices),
+                                HttpExporter(config.exportUrl, config.authToken, transport, maxAttempts = 1, notices = ingestNotices),
                             ),
                     )
                 } else {
@@ -285,7 +297,7 @@ object Agent {
                         stamped(exporter),
                         retryExporter =
                             stamped(
-                                HttpExporter(config.exportUrl, config.authToken, httpClient, maxAttempts = 1, notices = ingestNotices),
+                                HttpExporter(config.exportUrl, config.authToken, transport, maxAttempts = 1, notices = ingestNotices),
                             ),
                     )
                 } else {
@@ -423,55 +435,51 @@ object Agent {
         }
     }
 
-    private fun discoverEndpointModules(config: AgentConfig): EndpointModuleSelection? =
-        try {
-            selectEndpointModules(
-                EndpointModules.discover(),
-                config.endpointsEnabled,
-                config.otelBridgeEnabled,
-                config.disabledEndpointModules,
-            )
-        } catch (e: Throwable) {
-            log.log(Level.ERROR, "otherlode: endpoint module discovery failed, continuing without endpoint tracking", e)
-            null
-        }
-
-    internal class KeptOffModule(
+    internal class DisabledModule(
         val name: String,
         val reason: String,
     )
 
     internal class EndpointModuleSelection(
         val installed: List<EndpointModule>,
-        val keptOff: List<KeptOffModule>,
+        val keptOff: List<DisabledModule>,
+        val lost: List<DisabledModule>,
     )
 
     internal fun selectEndpointModules(
-        discovered: List<EndpointModule>,
+        found: EndpointModules.Found,
         endpointsEnabled: Boolean,
         otelBridgeEnabled: Boolean,
         disabledNames: List<String>,
     ): EndpointModuleSelection {
-        val knownNames = discovered.map { it.name }
+        val knownNames = found.modules.map { it.name } + found.lost
         disabledNames.filter { it !in knownNames }.distinct().forEach { unknown ->
             log.log(
                 Level.WARNING,
                 "otherlode: disabledEndpointModules entry '$unknown' names no endpoint module and is ignored: " +
-                    "the modules are ${knownNames.joinToString(", ")}",
+                    "the modules are ${knownNames.sorted().joinToString(", ")}",
             )
         }
-        val candidates = filterEndpointModules(discovered, otelBridgeEnabled)
+        val candidates = filterEndpointModules(found.modules, otelBridgeEnabled)
+        val lostCandidates = if (otelBridgeEnabled) found.lost else found.lost - OTEL_BRIDGE_MODULE_NAME
+        val candidateNames = (candidates.map { it.name } + lostCandidates).sorted()
         if (!endpointsEnabled) {
-            return EndpointModuleSelection(emptyList(), candidates.map { KeptOffModule(it.name, "endpointsEnabled=false") })
+            return EndpointModuleSelection(emptyList(), candidateNames.map { DisabledModule(it, "endpointsEnabled=false") }, emptyList())
         }
-        val (keptOff, installed) = candidates.partition { it.name in disabledNames }
+        val keptOff = candidateNames.filter { it in disabledNames }
         if (keptOff.isNotEmpty()) {
             log.log(
                 Level.INFO,
-                "otherlode: disabledEndpointModules keeps these endpoint modules off: ${keptOff.joinToString(", ") { it.name }}",
+                "otherlode: disabledEndpointModules keeps these endpoint modules off: ${keptOff.joinToString(", ")}",
             )
         }
-        return EndpointModuleSelection(installed, keptOff.map { KeptOffModule(it.name, "disabledEndpointModules names it") })
+        return EndpointModuleSelection(
+            candidates.filter { it.name !in disabledNames },
+            keptOff.map { DisabledModule(it, "disabledEndpointModules names it") },
+            (lostCandidates - keptOff.toSet()).map {
+                DisabledModule(it, "the agent could not load the module: ${found.failure?.javaClass?.name}")
+            },
+        )
     }
 
     internal fun filterEndpointModules(

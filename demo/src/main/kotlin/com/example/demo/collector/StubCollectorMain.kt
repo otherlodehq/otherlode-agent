@@ -7,6 +7,7 @@ import dev.otherlode.proto.BranchRole
 import dev.otherlode.proto.BranchSite
 import dev.otherlode.proto.CallEdge
 import dev.otherlode.proto.CallEdgeKind
+import dev.otherlode.proto.ClassListing
 import dev.otherlode.proto.ConditionPart
 import dev.otherlode.proto.ConditionPartKind
 import dev.otherlode.proto.DeltaBatch
@@ -379,6 +380,7 @@ internal fun startStubCollector(port: Int): HttpServer {
     server.createContext("/v1/otherlode/deltas", ::handleDeltaBatch)
     server.createContext("/v1/otherlode/manifest", ::handleManifest)
     server.createContext("/v1/otherlode/static-baseline", ::handleStaticBaseline)
+    server.createContext("/v1/otherlode/class-listing", ::handleClassListing)
     server.createContext("/__shutdown", ::handleShutdown)
     server.start()
     return server
@@ -610,6 +612,14 @@ private fun callEdgeInfo(edge: CallEdge): CallEdgeInfo =
         edge.kind == CallEdgeKind.CREATES,
         edge.implementedInterface.ifEmpty { null },
     )
+
+private fun handleClassListing(exchange: HttpExchange) {
+    val listing = ClassListing.parseFrom(exchange.requestBody.readBytes())
+    runOf(listing.resource) ?: return respondBadRequest(exchange, "class listing")
+    if (listing.resource.fieldsStripped) return ignoreStripped(exchange, "class listing", listing.resource)
+    if (listing.resource.testRun) return ignoreTestRun(exchange, "class listing", listing.resource)
+    respondOk(exchange)
+}
 
 private fun respondOk(exchange: HttpExchange) {
     exchange.sendResponseHeaders(202, -1)

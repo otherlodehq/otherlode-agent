@@ -4,17 +4,10 @@ import dev.otherlode.bootstrap.OtherlodeLoggers
 import dev.otherlode.instrumentation.BootstrapHolder
 import java.net.ProtocolException
 import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.net.http.HttpTimeoutException
 import java.time.Duration
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 
 /**
  * Sends every payload shape to a receiver at [endpoint] over plain HTTP/1.1, with up to
@@ -28,13 +21,13 @@ import java.util.concurrent.TimeoutException
  * replaces the backoff for that wait. A longer one ends the send with the failure an exhausted
  * retry gives. If every attempt fails, the last failure propagates.
  *
- * Exporters given the same [lazyClient] share one client. [requestTimeout] bounds each attempt's
+ * Exporters given the same [lazyTransport] share one client. [requestTimeout] bounds each attempt's
  * whole exchange, response body included.
  */
 class HttpExporter(
     private val endpoint: String,
     private val authToken: String? = null,
-    httpClient: Lazy<HttpClient> = lazyClient(),
+    transport: Lazy<HttpTransport> = lazyTransport(),
     private val maxAttempts: Int = 5,
     private val initialBackoff: Duration = Duration.ofMillis(200),
     private val maxBackoff: Duration = Duration.ofSeconds(30),
@@ -42,7 +35,7 @@ class HttpExporter(
     private val maxRetryAfter: Duration = Duration.ofSeconds(2),
     private val notices: IngestNotices = IngestNotices(),
 ) : Exporter {
-    private val client: HttpClient by httpClient
+    private val transport: HttpTransport by transport
 
     override fun exportDeltaBatch(batch: DeltaBatch) {
         post("$endpoint/v1/otherlode/deltas", ProtoPayloadCodec.encode(batch))
@@ -64,6 +57,11 @@ class HttpExporter(
         uri: String,
         body: ByteArray,
     ) {
+        val headers =
+            listOfNotNull(
+                "Content-Type" to "application/x-protobuf",
+                authToken?.let { "Authorization" to "Bearer $it" },
+            )
         var backoff = initialBackoff
         var lastError: Exception? = null
         for (attempt in 1..maxAttempts) {
@@ -71,24 +69,10 @@ class HttpExporter(
             var noticeValues: List<String> = emptyList()
             val status =
                 try {
-                    val requestBuilder =
-                        HttpRequest
-                            .newBuilder(URI.create(uri))
-                            .timeout(requestTimeout)
-                            .header("Content-Type", "application/x-protobuf")
-                            .POST(HttpRequest.BodyPublishers.ofByteArray(body))
-                    if (authToken != null) {
-                        try {
-                            requestBuilder.header("Authorization", "Bearer $authToken")
-                        } catch (e: IllegalArgumentException) {
-                            throw HeaderRefusedException("otherlode: the Authorization header value is not valid, so nothing can be sent")
-                        }
-                    }
-                    val request = requestBuilder.build()
-                    val response = sendWithin(request)
-                    retryAfter = parseRetryAfter(response.headers().firstValue("Retry-After").orElse(null))
-                    noticeValues = response.headers().allValues("Otherlode-Notice")
-                    response.statusCode()
+                    val reply = transport.post(URI.create(uri), headers, body, requestTimeout)
+                    retryAfter = parseRetryAfter(reply.header("Retry-After"))
+                    noticeValues = reply.headers("Otherlode-Notice")
+                    reply.status
                 } catch (e: HeaderRefusedException) {
                     throw ExportFailedException(e.message.orEmpty())
                 } catch (e: Exception) {
@@ -122,21 +106,6 @@ class HttpExporter(
         throw lastError ?: ExportFailedException("otherlode: export to $uri failed")
     }
 
-    private fun sendWithin(request: HttpRequest): HttpResponse<Void> {
-        val future = client.sendAsync(request, HttpResponse.BodyHandlers.discarding())
-        try {
-            return future.get(requestTimeout.toNanos(), TimeUnit.NANOSECONDS)
-        } catch (e: TimeoutException) {
-            future.cancel(true)
-            throw HttpTimeoutException("otherlode: the exchange took longer than $requestTimeout")
-        } catch (e: ExecutionException) {
-            throw e.cause as? Exception ?: e
-        } catch (e: InterruptedException) {
-            future.cancel(true)
-            throw e
-        }
-    }
-
     private fun printableFailure(
         uri: String,
         e: ProtocolException,
@@ -153,15 +122,18 @@ class HttpExporter(
     private fun isRetryable(status: Int): Boolean = isRetryableStatus(status)
 
     companion object {
-        /** A client built on first use, pinned to HTTP/1.1, with a 10-second connect timeout. */
-        fun lazyClient(): Lazy<HttpClient> =
+        /**
+         * A transport built on first use, with a 10-second connect timeout. It uses the JDK's HTTP client
+         * when `java.net.http` is in the boot layer, and a [SocketHttpTransport] otherwise.
+         */
+        fun lazyTransport(): Lazy<HttpTransport> =
             lazy {
                 if (BootstrapHolder.isInstalled()) OtherlodeLoggers.awaitGate()
-                HttpClient
-                    .newBuilder()
-                    .version(HttpClient.Version.HTTP_1_1)
-                    .connectTimeout(DEFAULT_TIMEOUT)
-                    .build()
+                if (ModuleLayer.boot().findModule("java.net.http").isPresent) {
+                    JdkHttpTransport(DEFAULT_TIMEOUT)
+                } else {
+                    SocketHttpTransport(DEFAULT_TIMEOUT)
+                }
             }
 
         private val DEFAULT_TIMEOUT: Duration = Duration.ofSeconds(10)
@@ -197,7 +169,3 @@ class ExportFailedException(
     val statusCode: Int? = null,
     val refused: Boolean = false,
 ) : RuntimeException(message)
-
-private class HeaderRefusedException(
-    message: String,
-) : RuntimeException(message, null, false, false)

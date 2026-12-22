@@ -82,7 +82,7 @@ A similar line, `otherlode: endpoint module <name> bound 8192 request keys at di
 
 The agent declares annotated controllers, URL-mapped handlers such as static resources, functional routes, and mappings that code adds with `registerMapping`, which is how Actuator adds its own.
 
-Each request counts once, on the pattern and verb that Spring chose, even if it completes asynchronously or if Spring Security or OpenTelemetry looks the route up as well. A forward or an include counts at the route it reaches. These requests count nothing:
+Each request counts once, on the pattern and verb that Spring chose, even if it completes asynchronously or if Spring Security or OpenTelemetry looks the route up as well. A forward, an include, an error page or an asynchronous dispatch to another route counts at the route it reaches. These requests count nothing:
 
 - A CORS preflight, which is an `OPTIONS` request with both `Origin` and `Access-Control-Request-Method`. Any other `OPTIONS` request counts if a route maps it.
 - For URL-mapped handlers, a CORS request that Spring refuses, and on Spring 5.3 and 6 a `304 Not Modified` that Spring answers from the handler's last-modified time.
@@ -299,7 +299,7 @@ The agent reports the module with one of these kinds. The testkit's `disabledEnd
 | `ROUTE_WALK_FAILED` | The module couldn't read the framework's routes |
 | `ROUTES_NOT_COUNTED` | [Micronaut](#micronaut) runs on a runtime where the agent can't count requests |
 | `CONFIGURED_OFF` | You turned it off, with `disabledEndpointModules` or `endpointsEnabled=false`. This isn't a fault, and logs no `WARNING` |
-| `DISABLED_ENDPOINT_MODULE_KIND_UNSPECIFIED` | The application registered more endpoints than the agent could hold, 4,096 records, while it was still starting. The reason is `endpoint replay buffer overflow: records were dropped before a resolver was installed`, and the agent also logs `otherlode: endpoint replay buffer is full (4096); dropping new endpoint records until a resolver is installed` |
+| `DISABLED_ENDPOINT_MODULE_KIND_UNSPECIFIED` | One of two things. The agent couldn't load or install the module, and the reason is `the agent could not load the module: <exception>` or `the endpoint modules failed to install: <exception>`. Or the application registered more endpoints than the agent could hold, 4,096 records, while it was still starting. The reason is then `endpoint replay buffer overflow: records were dropped before a resolver was installed`, and the agent also logs `otherlode: endpoint replay buffer is full (4096); dropping new endpoint records until a resolver is installed` |
 
 The JAX-RS module instruments your own classes, so it is more forgiving. If one resource class can't be instrumented when it loads, the agent logs a `WARNING` that names it, and the module carries on with the others. That class's endpoints are missing from the list.
 

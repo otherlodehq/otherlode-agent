@@ -4,6 +4,8 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.w3c.dom.Element
 import java.nio.ByteBuffer
 import java.time.Duration
+import java.util.jar.JarFile
+import java.util.jar.Manifest
 import java.util.zip.CRC32
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -225,6 +227,8 @@ val bundledLicensesDir = layout.projectDirectory.dir("licenses")
 val bundledLicenseEntries =
     fileTree(bundledLicensesDir).files.map { it.relativeTo(bundledLicensesDir.asFile).invariantSeparatorsPath }.sorted()
 
+val agentMainClass = "dev.otherlode.Agent"
+
 val verifyAgentJar by tasks.registering {
     dependsOn(tasks.shadowJar)
     val jarFile = tasks.shadowJar.flatMap { it.archiveFile }
@@ -238,6 +242,11 @@ val verifyAgentJar by tasks.registering {
                     .asSequence()
                     .map { it.name }
                     .toList()
+            val manifest = Manifest(zip.getInputStream(zip.getEntry(JarFile.MANIFEST_NAME))).mainAttributes
+            check(manifest.getValue("Premain-Class") == agentMainClass) { "agent jar's manifest does not name $agentMainClass as Premain-Class" }
+            check(listOf("Agent-Class", "Launcher-Agent-Class").none { manifest.getValue(it) != null }) {
+                "agent jar's manifest lets the agent attach to a running JVM, where it would miss every class already loaded"
+            }
             check(bootstrapResourcePath in names) {
                 "agent jar is missing the embedded bootstrap holder at $bootstrapResourcePath"
             }
@@ -347,6 +356,9 @@ val verifyAgentJar by tasks.registering {
                     if (foreignAgentClasses.isNotEmpty()) problems += "references agent classes $foreignAgentClasses"
                     if (shape.selfMethodCalls.isNotEmpty()) problems += "calls its own methods ${shape.selfMethodCalls}"
                     if (shape.syntheticMembers.isNotEmpty()) problems += "declares synthetic members ${shape.syntheticMembers}"
+                    // The bootstrap holder is no class file in this jar, so ByteBuddy cannot resolve such a type.
+                    val unresolvable = shape.memberDescriptors.filter { "Ldev/otherlode/bootstrap/" in it }
+                    if (unresolvable.isNotEmpty()) problems += "declares members with bootstrap holder types $unresolvable"
                     problems.map { "${shape.name}: $it" }
                 }
             check(adviceProblems.isEmpty()) {
@@ -368,6 +380,7 @@ class ClassShape(
     val referencedClasses: Set<String>,
     val selfMethodCalls: Set<String>,
     val syntheticMembers: List<String>,
+    val memberDescriptors: List<String>,
 )
 
 fun parseClassShape(bytes: ByteArray): ClassShape {
@@ -449,11 +462,12 @@ fun parseClassShape(bytes: ByteArray): ClassShape {
     repeat(u2()) { u2() }
     val name = checkNotNull(utf8[classNameIndex[thisClass]])
     val synthetic = mutableListOf<String>()
+    val memberDescriptors = mutableListOf<String>()
     repeat(2) {
         repeat(u2()) {
             val access = u2()
             val memberName = checkNotNull(utf8[u2()])
-            u2()
+            memberDescriptors += checkNotNull(utf8[u2()])
             repeat(u2()) {
                 u2()
                 val attributeLength = buf.int
@@ -473,7 +487,7 @@ fun parseClassShape(bytes: ByteArray): ClassShape {
             .filter { utf8[classNameIndex[refClassIndex[it]]] == name }
             .mapTo(HashSet()) { checkNotNull(utf8[nameAndTypeNameIndex[refNameAndTypeIndex[it]]]) }
     val stringConstants = (1 until poolCount).filter { stringIndex[it] != 0 }.map { checkNotNull(utf8[stringIndex[it]]) }
-    return ClassShape(name, utf8.filterNotNull(), stringConstants, referencedClasses, selfMethodCalls, synthetic)
+    return ClassShape(name, utf8.filterNotNull(), stringConstants, referencedClasses, selfMethodCalls, synthetic, memberDescriptors)
 }
 
 tasks.shadowJar {
@@ -814,7 +828,6 @@ sourceSets.test {
     runtimeClasspath += sourceSets["jmh"].output
 }
 
-val agentMainClass = "dev.otherlode.Agent"
 
 // Without its own classifier this jar would overwrite the shaded agent jar at the same path, and
 // disabling the task breaks `project(":")` consumers such as the demo.

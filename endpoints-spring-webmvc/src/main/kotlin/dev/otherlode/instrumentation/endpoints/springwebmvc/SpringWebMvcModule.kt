@@ -14,6 +14,7 @@ import net.bytebuddy.matcher.ElementMatchers.namedOneOf
 import net.bytebuddy.matcher.ElementMatchers.not
 import net.bytebuddy.matcher.ElementMatchers.takesArguments
 
+private const val DISPATCHER_SERVLET = "org.springframework.web.servlet.DispatcherServlet"
 private const val HANDLER_METHOD_MAPPING = "org.springframework.web.servlet.handler.AbstractHandlerMethodMapping"
 private const val REQUEST_MAPPING_HANDLER_MAPPING = "org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping"
 private const val URL_HANDLER_MAPPING = "org.springframework.web.servlet.handler.AbstractUrlHandlerMapping"
@@ -49,7 +50,9 @@ private const val JAKARTA_SERVLET_PREFIX = "jakarta/servlet/"
 
 /**
  * Endpoint module for Spring MVC (`spring-webmvc`), covering Spring Framework 5.3, 6.x and 7.x
- * with one module. An introspector lookup, an async redispatch and a CORS preflight are no call.
+ * with one module. A route counts once per dispatch for which `DispatcherServlet` found it a handler.
+ * A lookup anything else makes, a CORS preflight, and an async redispatch to a route the request
+ * already counted at are no call.
  */
 class SpringWebMvcModule : EndpointModule {
     override val name: String = FUNCTIONAL_ROUTE_STACK.moduleName
@@ -60,6 +63,7 @@ class SpringWebMvcModule : EndpointModule {
 
     override val typeNames: Set<String> =
         setOf(
+            DISPATCHER_SERVLET,
             HANDLER_METHOD_MAPPING,
             REQUEST_MAPPING_HANDLER_MAPPING,
             URL_HANDLER_MAPPING,
@@ -77,6 +81,22 @@ class SpringWebMvcModule : EndpointModule {
         classLoader: ClassLoader?,
     ): DynamicType.Builder<*> =
         when (typeDescription.name) {
+            DISPATCHER_SERVLET -> {
+                builder
+                    .visit(
+                        advice.hook(
+                            "$ADVICE_PACKAGE.DoServiceAdvice",
+                            named<MethodDescription>("doService").and(takesArguments(2)),
+                            servletRemap(typeDescription, "doService", 2) { it.parameters[0].type },
+                        ),
+                    ).visit(
+                        advice.hook(
+                            "$ADVICE_PACKAGE.GetHandlerAdvice",
+                            named<MethodDescription>("getHandler").and(takesArguments(1)),
+                        ),
+                    )
+            }
+
             HANDLER_METHOD_MAPPING -> {
                 builder
                     .visit(

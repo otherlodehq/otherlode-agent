@@ -2,7 +2,6 @@ package dev.otherlode.endpoints.springwebmvc;
 
 import dev.otherlode.bootstrap.OtherlodeEndpoints;
 import java.util.List;
-import javax.servlet.DispatcherType;
 import javax.servlet.http.HttpServletRequest;
 import net.bytebuddy.asm.Advice;
 import org.springframework.util.ClassUtils;
@@ -20,10 +19,9 @@ public class PathExposingPreHandleAdvice {
             @Advice.Argument(0) HttpServletRequest request,
             @Advice.Argument(2) Object rawHandler) {
         try {
-            if (request.getDispatcherType() == DispatcherType.ASYNC
-                    || ("OPTIONS".equals(request.getMethod())
-                            && request.getHeader("Origin") != null
-                            && request.getHeader("Access-Control-Request-Method") != null)) {
+            if ("OPTIONS".equals(request.getMethod())
+                    && request.getHeader("Origin") != null
+                    && request.getHeader("Access-Control-Request-Method") != null) {
                 return;
             }
 
@@ -48,7 +46,7 @@ public class PathExposingPreHandleAdvice {
                                 : ClassUtils.getUserClass(rawHandler.getClass()).getName();
                 entry = OtherlodeEndpoints.recordDispatch(MODULE, key, "*", pattern, null, handlerClassName);
             }
-            OtherlodeEndpoints.hit(entry);
+            OtherlodeEndpoints.hitInDispatch(entry);
         } catch (Throwable t) {
             OtherlodeEndpoints.moduleFailed(MODULE, t);
         }

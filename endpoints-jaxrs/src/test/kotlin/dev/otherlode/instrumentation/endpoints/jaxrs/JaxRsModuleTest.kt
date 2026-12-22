@@ -37,9 +37,12 @@ class JaxRsModuleTest {
             get(client, port, "/api/orders/7")
             post(client, port, "/api/orders")
             get(client, port, "/reports/summary")
+            val brokenStatus = status(client, port, "/reports/broken")
             val auditStatus = status(client, port, "/api/orders/7/audit")
 
             assertEquals(404, auditStatus, "audit inherits nothing under the all-or-nothing rule, so Jersey has no route for it")
+
+            assertEquals(500, brokenStatus)
 
             val endpoints = endpointRegistry.endpoints()
             val byIdentity = endpoints.associateBy { "${it.verb} ${it.routeTemplate}" }
@@ -55,6 +58,7 @@ class JaxRsModuleTest {
                     "GET /api/orders/{id}",
                     "POST /api/orders",
                     "GET /reports/summary",
+                    "GET /reports/broken",
                 ),
                 byIdentity.keys,
             )
@@ -70,7 +74,7 @@ class JaxRsModuleTest {
                 assertNotNull(endpoint.handlerDescriptor, "handler descriptor missing for ${endpoint.verbatimTemplate}")
             }
 
-            val deltasById = endpointRegistry.computeDeltas(maxPerBatch = 10).flatMap { it.deltas }.associateBy { it.endpointId }
+            val deltasById = endpointRegistry.computeDeltas(maxPerBatch = 20).flatMap { it.deltas }.associateBy { it.endpointId }
             assertEquals(2L, deltasById.getValue(byIdentity.getValue("GET /orders/{id}").endpointId).hitsTotal)
             assertEquals(1L, deltasById.getValue(byIdentity.getValue("POST /orders").endpointId).hitsTotal)
             assertEquals(1L, deltasById.getValue(byIdentity.getValue("* /orders/sub").endpointId).hitsTotal)
@@ -81,6 +85,11 @@ class JaxRsModuleTest {
             assertEquals(1L, deltasById.getValue(byIdentity.getValue("GET /api/orders/{id}").endpointId).hitsTotal)
             assertEquals(1L, deltasById.getValue(byIdentity.getValue("POST /api/orders").endpointId).hitsTotal)
             assertEquals(1L, deltasById.getValue(byIdentity.getValue("GET /reports/summary").endpointId).hitsTotal)
+            assertEquals(
+                1L,
+                deltasById.getValue(byIdentity.getValue("GET /reports/broken").endpointId).hitsTotal,
+                "a request whose method throws still reached it",
+            )
 
             assertTrue(endpointRegistry.disabledModules().isEmpty())
 
@@ -97,7 +106,7 @@ class JaxRsModuleTest {
             get(client, port, "/orders/42")
 
             assertEquals(endpoints.toSet(), endpointRegistry.endpoints().toSet(), "no endpoint declared again")
-            val deltasAfter = endpointRegistry.computeDeltas(maxPerBatch = 10).flatMap { it.deltas }.associateBy { it.endpointId }
+            val deltasAfter = endpointRegistry.computeDeltas(maxPerBatch = 20).flatMap { it.deltas }.associateBy { it.endpointId }
             assertEquals(3L, deltasAfter.getValue(byIdentity.getValue("GET /orders/{id}").endpointId).hitsTotal)
             assertTrue(endpointRegistry.disabledModules().isEmpty())
             val resource = ResourceAttributes("jaxrs-test", null, "instance-1", null, "run-1")

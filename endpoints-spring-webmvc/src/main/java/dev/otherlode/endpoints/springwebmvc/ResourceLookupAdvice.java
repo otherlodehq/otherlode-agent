@@ -3,7 +3,6 @@ package dev.otherlode.endpoints.springwebmvc;
 import dev.otherlode.bootstrap.OtherlodeEndpoints;
 import java.util.List;
 import java.util.Optional;
-import javax.servlet.DispatcherType;
 import javax.servlet.http.HttpServletRequest;
 import net.bytebuddy.asm.Advice;
 import org.springframework.web.servlet.function.RouterFunctions;
@@ -16,19 +15,16 @@ import org.springframework.web.util.pattern.PathPattern;
  * List.of("fnres", lookupFunction, nestPattern, verb)} and must match the key in {@code
  * SpringWebMvcModule.declare}.
  *
- * <p>A request counts only for {@code GET}, {@code HEAD} and {@code OPTIONS}. An introspector
- * lookup, an async redispatch and a CORS preflight are no call. Every present result marks the
- * request through {@link OtherlodeEndpoints#resourceServed}, so {@link SetAttributesAdvice} does
- * not count it again. The advice compiles against the {@code javax} servlet types, and the module
- * binds it to the {@code jakarta} ones, by prefix, when {@code ServerRequest.servletRequest()}
- * returns them.
+ * <p>The advice passes the route to {@link OtherlodeEndpoints#routeMatched}, only for {@code GET},
+ * {@code HEAD} and {@code OPTIONS}. A lookup the dispatcher did not make, and a CORS preflight, pass
+ * nothing. Every present result marks the request through {@link OtherlodeEndpoints#resourceServed},
+ * so {@link SetAttributesAdvice} does not pass on the nest's own route. The advice compiles against
+ * the {@code javax} servlet types, and the module binds it to the {@code jakarta} ones, by prefix,
+ * when {@code ServerRequest.servletRequest()} returns them.
  */
 public class ResourceLookupAdvice {
     private static final String MODULE = "spring-webmvc";
     private static final String RESOURCE_KEY = "fnres";
-    private static final String INTROSPECTOR_REQUEST =
-            "org.springframework.web.servlet.handler.HandlerMappingIntrospector$AttributesPreservingRequest";
-    private static final String DISPATCHER_CONTEXT = "org.springframework.web.servlet.DispatcherServlet.CONTEXT";
 
     // Advice inlines only this method's bytecode, so a helper call here would stay a real call that
     // the target loader cannot resolve. Keep the body flat.
@@ -43,9 +39,7 @@ public class ResourceLookupAdvice {
             HttpServletRequest servletRequest = request.servletRequest();
             OtherlodeEndpoints.resourceServed(servletRequest);
             String verb = servletRequest.getMethod();
-            if (INTROSPECTOR_REQUEST.equals(servletRequest.getClass().getName())
-                    || servletRequest.getAttribute(DISPATCHER_CONTEXT) == null
-                    || servletRequest.getDispatcherType() == DispatcherType.ASYNC
+            if (!OtherlodeEndpoints.isChoosingHandler()
                     || !("GET".equals(verb) || "HEAD".equals(verb) || "OPTIONS".equals(verb))) {
                 return;
             }
@@ -80,7 +74,7 @@ public class ResourceLookupAdvice {
                 }
                 entry = OtherlodeEndpoints.recordDispatch(MODULE, key, verb, template, null, null);
             }
-            OtherlodeEndpoints.hit(entry);
+            OtherlodeEndpoints.routeMatched(entry);
         } catch (Throwable t) {
             OtherlodeEndpoints.moduleFailed(MODULE, t);
         }

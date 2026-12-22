@@ -82,7 +82,7 @@ java \
 
 You can also set each option as a system property or an environment variable, such as `OTHERLODE_INCLUDE_PACKAGES`. If an option is set in more than one place, the flag wins, then the system property, then the environment variable. An option's value can't contain a comma in the flag, so set a value that needs one in either of the other ways. [Configuration options](configuration) lists every option with its names.
 
-If your application runs from the module path (`java -p … -m …`), it can also need [`--add-modules java.net.http`](troubleshooting#the-http-client-module-is-missing).
+If your application runs from the module path (`java -p … -m …`) or in an image built with `jlink`, see [module path and linked images](compatibility#module-path-and-linked-images).
 
 ### Gradle
 

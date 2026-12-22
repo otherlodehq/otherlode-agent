@@ -1,6 +1,8 @@
 package dev.otherlode.instrumentation
 
 import dev.otherlode.config.AgentConfig
+import dev.otherlode.dependencies.DependencyResolver
+import dev.otherlode.dependencies.JarClassifier
 import dev.otherlode.dependencies.LoadedDependencyCounter
 import dev.otherlode.export.FrameworkMarker
 import dev.otherlode.export.ProbeKind
@@ -14,7 +16,12 @@ import dev.otherlode.registry.ProbeRegistry
 import dev.otherlode.sbom.SbomIndex
 import net.bytebuddy.ByteBuddy
 import net.bytebuddy.agent.ByteBuddyAgent
+import net.bytebuddy.description.annotation.AnnotationDescription
+import net.bytebuddy.description.modifier.Visibility
 import net.bytebuddy.dynamic.loading.ClassLoadingStrategy
+import net.bytebuddy.implementation.StubMethod
+import java.lang.annotation.Retention
+import java.lang.annotation.RetentionPolicy
 import java.lang.instrument.Instrumentation
 import java.util.logging.Handler
 import java.util.logging.LogRecord
@@ -238,4 +245,65 @@ class LoadedClassSweepTest {
 
         assertEquals(1, markers.seenMarkers().size)
     }
+
+    private class RecordingLoader(
+        private val classFiles: Map<String, ByteArray>,
+    ) : ClassLoader(LoadedClassSweepTest::class.java.classLoader) {
+        val served = mutableListOf<String>()
+
+        override fun findClass(name: String): Class<*> {
+            val bytes = classFiles[name] ?: throw ClassNotFoundException(name)
+            served += name
+            return defineClass(name, bytes, 0, bytes.size)
+        }
+    }
+
+    @Test
+    fun `a sweep loads no class that a loaded class names in a member or an annotation`() {
+        val named = "com.example.swept"
+        val annotation = ByteBuddy().makeAnnotation().name("$named.Marker").annotateType(retainedAtRunTime()).make()
+        val fieldType = ByteBuddy().subclass(Any::class.java).name("$named.FieldType").make()
+        val parameterType = ByteBuddy().subclass(Any::class.java).name("$named.ParameterType").make()
+        val holder =
+            ByteBuddy()
+                .subclass(Any::class.java)
+                .name("$named.Holder")
+                .annotateType(AnnotationDescription.Builder.ofType(annotation.typeDescription).build())
+                .defineField("field", fieldType.typeDescription, Visibility.PUBLIC)
+                .defineMethod("method", Void.TYPE, Visibility.PUBLIC)
+                .withParameters(parameterType.typeDescription)
+                .intercept(StubMethod.INSTANCE)
+                .make()
+        val loader = RecordingLoader(listOf(annotation, fieldType, parameterType, holder).associate { it.typeDescription.name to it.bytes })
+        val loaded = loader.loadClass("$named.Holder")
+        val registry = ProbeRegistry(confirmsDefinitions = true)
+        registry.register("$named.Awaited", layoutHash = 1L, probes = oneMethodProbe())
+        val dependencies =
+            DependencyRegistry().apply {
+                recordSbom(SbomIndex.notFound())
+                markListingComplete()
+            }
+        val resolver = DependencyResolver(dependencies, JarClassifier(scopedConfig.includePackages, scopedConfig.excludePackages))
+
+        LoadedClassSweep(
+            instrumentation,
+            registry,
+            EndpointRegistry(),
+            scopedConfig,
+            LoadedDependencyCounter(dependencies, resolver::resolve),
+            markers("$named.Holder"),
+        ).run(runForwardPass = true, final = true)
+
+        val unreported = registry.manifest(ResourceAttributes("test", null, "instance-1", null, "run-1")).unreportedClasses
+        assertTrue("$named.Holder" in unreported.map { it.className }, "the sweep read the class: $unreported")
+        assertEquals(listOf("$named.Holder"), loader.served)
+        loaded.declaredFields
+        assertEquals(listOf("$named.Holder", "$named.FieldType"), loader.served, "reading the members would have loaded one")
+    }
+
+    private fun retainedAtRunTime(): AnnotationDescription =
+        AnnotationDescription.Builder
+            .ofType(Retention::class.java)
+            .define("value", RetentionPolicy.RUNTIME)
+            .build()
 }
