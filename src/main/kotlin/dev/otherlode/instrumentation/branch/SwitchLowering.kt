@@ -61,6 +61,34 @@ internal object SwitchLowering {
         return Scan(readings, unreadCollisions)
     }
 
+    fun subjectBoxingJumps(
+        insns: List<Insn>,
+        indexOfLabel: Map<Label, Int>,
+    ): List<Int> {
+        fun target(
+            index: Int,
+            opcode: Int,
+        ): Int? = (insns[index] as? Insn.Jump)?.takeIf { it.opcode == opcode }?.let { indexOfLabel[it.target] }
+
+        return (BOXED_SUBJECT_LENGTH until insns.size)
+            .filter { call ->
+                val helper = insns[call] as? Insn.MethodCall
+                val box = insns[call - 1] as? Insn.MethodCall
+                helper != null && isThrowNoWhenBranch(helper.owner, helper.name) &&
+                    box != null && isCoroutineBooleanBox(box.owner, box.name, box.descriptor) &&
+                    insns[call - 2] == Insn.Plain(Opcodes.ICONST_0) && target(call - 3, Opcodes.GOTO) == call - 1 &&
+                    insns[call - 4] == Insn.Plain(Opcodes.ICONST_1) && target(call - 5, Opcodes.IFEQ) == call - 2 &&
+                    (insns[call - 6] as? Insn.Var)?.opcode == Opcodes.ILOAD
+            }.map { it - 5 }
+    }
+
+    fun isCoroutineBooleanBox(
+        ownerInternalName: String,
+        methodName: String,
+        descriptor: String,
+    ): Boolean =
+        ownerInternalName.endsWith(COROUTINE_BOXING_SUFFIX) && methodName == "boxBoolean" && descriptor == "(Z)Ljava/lang/Boolean;"
+
     fun switchesOnStringHashCode(
         insns: List<Insn>,
         index: Int,
@@ -457,6 +485,9 @@ internal object SwitchLowering {
     }
 
     private const val MAX_GOTO_CHAIN = 8
+
+    private const val BOXED_SUBJECT_LENGTH = 6
+    private const val COROUTINE_BOXING_SUFFIX = "/coroutines/jvm/internal/Boxing"
 
     private const val MAX_BUCKET_CHAIN = 1000
 

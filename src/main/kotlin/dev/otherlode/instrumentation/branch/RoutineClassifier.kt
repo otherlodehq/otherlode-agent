@@ -388,7 +388,10 @@ internal class RoutineClassifier(
     private fun boxesForNoWhenBranch(ordinal: Int): Boolean {
         val boxed = instructions.operands[ordinal] as? CalledMethod ?: return false
         val next = instructions.operands.getOrNull(ordinal + 1) as? CalledMethod ?: return false
-        return boxed.owner == BOOLEAN && boxed.name == "valueOf" && boxed.descriptor == "(Z)Ljava/lang/Boolean;" &&
+        val boxes =
+            boxed.owner == BOOLEAN && boxed.name == "valueOf" && boxed.descriptor == "(Z)Ljava/lang/Boolean;" ||
+                SwitchLowering.isCoroutineBooleanBox(boxed.owner, boxed.name, boxed.descriptor)
+        return boxes &&
             SwitchLowering.isThrowNoWhenBranch(next.owner, next.name)
     }
 

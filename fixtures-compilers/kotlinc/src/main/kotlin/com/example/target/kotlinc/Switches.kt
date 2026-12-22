@@ -64,6 +64,12 @@ class Switches {
             false -> 2
         }
 
+    suspend fun suspendBooleanWhen(on: suspend () -> Boolean): Int =
+        when (on()) {
+            true -> 1
+            false -> 2
+        }
+
     fun nullableBooleanWhen(on: Boolean?): Int =
         when (on) {
             true -> 1

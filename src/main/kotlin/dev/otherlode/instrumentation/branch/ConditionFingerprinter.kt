@@ -624,6 +624,10 @@ object ConditionFingerprinter {
                     emptyList()
                 }
             val ordinalOfSite = siteInstructionIndexes.withIndex().associate { (ordinal, index) -> index to ordinal }
+            val subjectBoxings =
+                SwitchLowering.subjectBoxingJumps(insns, instructionIndexOfLabel).mapNotNull { ordinalOfSite[it] }.map { ordinal ->
+                    LoweredSwitch(listOf(ordinal), null, emptyList(), false, null, emptyList(), emptyMap())
+                }
             val unreadCollisionOutcomes =
                 scan
                     ?.unreadCollisions
@@ -642,7 +646,7 @@ object ConditionFingerprinter {
                             ConditionWriter.write(view, start, siteInstructionIndexes[ordinal], language, ownerInternalName, isEnum)
                         }
                     },
-                    loweredSwitches = loweredSwitches,
+                    loweredSwitches = loweredSwitches + subjectBoxings,
                     unreadCollisionOutcomes = unreadCollisionOutcomes,
                     stringHashCodeSwitches = stringHashCodeSwitches,
                 ),
