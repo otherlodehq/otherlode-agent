@@ -41,8 +41,9 @@ gomod_at() { # repo ref
 }
 
 latest_collector_tag() {
-  local tag
-  tag=$(gh api "repos/$COLLECTOR_REPO/tags" --paginate --jq '.[].name' 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1) || true
+  local names tag
+  names=$(gh api "repos/$COLLECTOR_REPO/tags" --paginate --jq '.[].name') || die "cannot list the collector's tags through gh"
+  tag=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$names" | sort -V | tail -n 1) || true
   [ -n "$tag" ] || die "the collector has no v* tag: cut the collector's first release before the agent's"
   echo "$tag"
 }
