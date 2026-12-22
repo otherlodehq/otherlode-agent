@@ -77,7 +77,8 @@ internal class Supertype(
             val filledIn = inherited.type.sort.isTypeVariable
             when (rules) {
                 InheritanceRules.JERSEY ->
-                    expected == actual && (filledIn || (inherited.type.sort.isNonGeneric && own.type.sort.isNonGeneric))
+                    expected == actual &&
+                        (filledIn || inherited.type == own.type || (inherited.type.sort.isNonGeneric && own.type.sort.isNonGeneric))
                 else -> expected == actual || (filledIn && expected == WRAPPERS[actual])
             }
         }
