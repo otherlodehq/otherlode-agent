@@ -23,8 +23,8 @@ In Gradle, give the agent a configuration of its own and attach it to the test t
 val otherlodeAgent by configurations.creating { isTransitive = false }
 
 dependencies {
-	testImplementation("dev.otherlode:otherlode-testkit:0.1.1")
-	otherlodeAgent("dev.otherlode:otherlode-agent:0.1.1")
+	testImplementation("dev.otherlode:otherlode-testkit:0.1.2")
+	otherlodeAgent("dev.otherlode:otherlode-agent:0.1.2")
 }
 
 tasks.test {
@@ -178,7 +178,7 @@ The extension's collector accepts only one agent. If your test launches a second
 OtherlodeTestCollector.start().use { collector ->
 	val child = ProcessBuilder(
 		"java",
-		"-javaagent:/path/to/otherlode-agent-0.1.1.jar=" +
+		"-javaagent:/path/to/otherlode-agent-0.1.2.jar=" +
 			"includePackages=com.acme,flushIntervalSeconds=1,exportUrl=${collector.exportUrl}",
 		"-jar", "app.jar",
 	).inheritIO().start()

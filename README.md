@@ -25,7 +25,7 @@ with it:
 ```bash
 export OTHERLODE_AUTH_TOKEN=<your ingest key>
 java \
-	-javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev \
+	-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev \
 	-jar shop.jar
 ```
 

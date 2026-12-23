@@ -25,7 +25,7 @@ This step is optional. Put the jar, its `.asc` file and `SHA256SUMS` from the Gi
 ```bash
 shasum -a 256 -c SHA256SUMS
 curl -fsS https://keys.openpgp.org/vks/v1/by-fingerprint/6ADEE1CAE6B2E45E563BB72A7ECB167DB0FA59B3 | gpg --import
-gpg --verify otherlode-agent-0.1.1.jar.asc otherlode-agent-0.1.1.jar
+gpg --verify otherlode-agent-0.1.2.jar.asc otherlode-agent-0.1.1.jar
 ```
 
 On Linux, `sha256sum -c SHA256SUMS` does the same as the first command. Each file should read `OK`.
@@ -74,7 +74,7 @@ After the jar's path, write `=` and then the options as `key=value` pairs separa
 ```bash
 export OTHERLODE_AUTH_TOKEN=<your ingest key>
 java \
-	-javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev \
+	-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev \
 	-jar shop.jar
 ```
 
@@ -90,7 +90,7 @@ For a project that uses the `application` plugin, add the flag to `run`:
 
 ```kotlin
 tasks.named<JavaExec>("run") {
-	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=includePackages=com.acme.shop")
+	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=includePackages=com.acme.shop")
 }
 ```
 
@@ -98,7 +98,7 @@ To put the flag in the start scripts that `installDist` writes, set `application
 
 ```kotlin
 application {
-	applicationDefaultJvmArgs = listOf("-javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=includePackages=com.acme.shop")
+	applicationDefaultJvmArgs = listOf("-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=includePackages=com.acme.shop")
 }
 ```
 
@@ -108,7 +108,7 @@ A Spring Boot project uses `bootRun` in place of `run`:
 
 ```kotlin
 tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
-	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=includePackages=com.acme.shop")
+	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=includePackages=com.acme.shop")
 }
 ```
 
@@ -119,7 +119,7 @@ To attach the agent to your tests, see [the testkit](testkit).
 Run the fat jar with the flag before `-jar`. The jar itself needs no change:
 
 ```bash
-java -javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=includePackages=com.acme.shop -jar shop.jar
+java -javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=includePackages=com.acme.shop -jar shop.jar
 ```
 
 Take `includePackages` from your own code's package, and ignore the Spring Boot launcher that the jar's manifest names as its main class.
@@ -129,7 +129,7 @@ Take `includePackages` from your own code's package, and ignore the Spring Boot 
 If you would rather not edit the image's start script, put the flag in `JAVA_TOOL_OPTIONS`, which every JVM reads when it starts:
 
 ```dockerfile
-COPY otherlode-agent-0.1.1.jar /opt/otherlode/otherlode-agent.jar
+COPY otherlode-agent-0.1.2.jar /opt/otherlode/otherlode-agent.jar
 ENV JAVA_TOOL_OPTIONS="-javaagent:/opt/otherlode/otherlode-agent.jar"
 ```
 
@@ -196,7 +196,7 @@ A cause such as `unexpected status 401 from https://ingest.otherlode.dev/v1/othe
 To switch off an agent that an image or a script already attaches, set `OTHERLODE_ENABLED` to `false` and restart:
 
 ```bash
-OTHERLODE_ENABLED=false java -javaagent:/opt/otherlode/otherlode-agent-0.1.1.jar=includePackages=com.acme.shop -jar shop.jar
+OTHERLODE_ENABLED=false java -javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=includePackages=com.acme.shop -jar shop.jar
 ```
 
 The agent then instruments nothing, sends nothing and logs one line at `INFO`:
