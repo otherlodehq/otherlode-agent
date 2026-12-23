@@ -25,7 +25,7 @@ This step is optional. Put the jar, its `.asc` file and `SHA256SUMS` from the Gi
 ```bash
 shasum -a 256 -c SHA256SUMS
 curl -fsS https://keys.openpgp.org/vks/v1/by-fingerprint/6ADEE1CAE6B2E45E563BB72A7ECB167DB0FA59B3 | gpg --import
-gpg --verify otherlode-agent-0.1.2.jar.asc otherlode-agent-0.1.1.jar
+gpg --verify otherlode-agent-0.1.2.jar.asc otherlode-agent-0.1.2.jar
 ```
 
 On Linux, `sha256sum -c SHA256SUMS` does the same as the first command. Each file should read `OK`.
