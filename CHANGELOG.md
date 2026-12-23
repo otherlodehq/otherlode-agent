@@ -9,6 +9,30 @@ the section that the release tooling reads.
 
 ## [Unreleased]
 
+### Changed
+
+- **The agent starts without the `java.net.http` module.** An application on the module path, or in an image built with `jlink`, no longer needs `--add-modules java.net.http`. Where the JVM lacks the module, the agent sends over plain sockets, with the same proxy, truststore, timeout and redirect behaviour.
+- **More classes are woven.** A class was skipped whole when a compiler had left a jump in it that nothing can reach. The agent now weaves the class and leaves out that jump.
+- **Kotlin 2.5.0 and Scala 3.10.1 are read.** The agent tells their generated code from yours, as it does for earlier releases.
+
+### Fixed
+
+- **Kotlin `when (val x = …)` over an enum.** Its branches had no case names, and an exhaustive `when` listed a default branch that can't be taken, so it read as never run. The agent now names the cases and leaves that default out.
+- **Spring MVC and Spring WebFlux requests that went uncounted.** When a filter, Spring Security or a tracing library looked up a request's route before Spring did, the request itself could go uncounted, so a route in use could read as never called. The agent now counts a request once Spring picks its handler. A request that first reaches its controller on an asynchronous dispatch counts too, and one that resumes counts once.
+- **Spring WebFlux functional routes counted under a path you didn't write.** After such an earlier look, or when a handler forwarded the exchange, a request for `/a` could count under `/a/a`. It now counts under its own route.
+- **Functional routes nested under a wildcard.** The agent listed a route in `nest(path("/v/*"), …)` under one path and counted it under another, in Spring MVC and Spring WebFlux, so it read as never called. Both now use the path Spring combines.
+- **OpenTelemetry's Java agent listed before this one.** Three kinds of code went uncounted in that order, and are counted in either order now:
+  - Classes of yours that OpenTelemetry's agent adds an interface to, such as those that implement `Runnable`. The agent logged `cannot be defined: its supertype … could not be read from its loader` and reported them as skipped.
+  - Servlets that declare their own `service` method, such as Jersey's `ServletContainer`.
+  - JAX-RS endpoints, when a resource class was one of those that OpenTelemetry's agent had changed. The agent reported its JAX-RS module as disabled.
+- **Kotlin servlets that inherit `service` from an interface.** Compiled with Kotlin 2.2 or later, such a servlet was listed and its requests went uncounted, so it read as never called.
+- **Inherited JAX-RS endpoints.** An override with no JAX-RS annotations of its own was left out of the list, with nothing logged, if it narrowed the return type, if it filled in a type parameter of the overridden method, or if the annotated method was on an interface that a superclass implements. It is now declared and counted. On Quarkus REST, so is an override whose only annotations are ones such as `@Produces`.
+- **JAX-RS endpoints that Jersey doesn't serve.** An override with an annotation such as `@PathParam` on a parameter, or of an annotated method that isn't public, was listed and read as never called. It is now left out.
+- **Servlets that inherit a `default` `service` method.** One of these switched the servlet module off for the whole application. It is now counted. A servlet whose `service` method can't be counted is left out, with a `WARNING` that names it.
+- **An endpoint module that fails to load or install.** The agent logged the failure and never told Otherlode, so the framework's routes could read as never called. It now reports the module as disabled, with the reason, and Otherlode makes no claim about those routes.
+- **Conditions in try-with-resources cleanup.** The null check that javac 11 and later writes to close a resource, and the similar checks from Eclipse's compiler, were listed as branches that never ran. The agent now marks them `FINALLY_COPY`, one of the [routine outcomes](https://otherlode.dev/docs/agent/methods-and-branches#routine-outcomes).
+- **Branches that nothing can reach.** Eclipse's compiler can write a cleanup copy that no path leads to, and its conditions were listed as never run. The agent now leaves them out.
+
 ## [0.1.1] - 2026-11-24
 
 ### Added
