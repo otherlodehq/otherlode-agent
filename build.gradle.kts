@@ -786,6 +786,7 @@ val verifierHookTest by tasks.registering(Test::class) {
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform()
     forkEvery = 1
+    maxParallelForks = Runtime.getRuntime().availableProcessors()
     jvmArgs("-Djdk.attach.allowAttachSelf=true", "-XX:+UnlockDiagnosticVMOptions", "-XX:+BytecodeVerificationLocal")
     filter { includeTestsMatching("dev.otherlode.instrumentation.VerifierHook*Test") }
 }
