@@ -1,8 +1,12 @@
-# A vX.Y.Z tag on the GitLab mirror starts the release: the guard, the suite on every test JDK and the
-# JaCoCo check, one Central Portal upload of the agent and the testkit, and then a GitLab release
+# A vX.Y.Z tag on the GitLab mirror starts the release: the guard, the tests, one Central Portal upload of the agent and the testkit, and then a GitLab release
 # carrying the jar, its .asc and SHA256SUMS once Central serves them. A rehearsal-<n> tag uploads
 # 0.0.0-rehearsal.<n> with no tests and drops it once the Portal has validated it; rehearsal-<n>-full
 # runs the tests first. A rehearsal makes no GitLab release. No branch push runs a pipeline.
+#
+# TESTS_ON says where the tests run. With github, github-tests checks that the tagged commit passed on
+# GitHub. With gitlab, the test and jacoco-check jobs run the suite here. When GitHub Actions is down, add
+# a CI/CD variable TESTS_ON with the value gitlab to the project or the group, and delete it afterwards.
+# It applies to pipelines started after the change: for a tag already pushed, use New pipeline on the tag.
 #
 # MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD, SIGNING_KEY_BASE64 (the armored signing subkey, base64
 # on one line) and SIGNING_PASSWORD are project variables, protected, masked and scoped to the release
@@ -23,6 +27,7 @@ workflow:
 
 variables:
   CENTRAL_PUBLISHING_TYPE: USER_MANAGED
+  TESTS_ON: github
   GRADLE_JDKS: >-
     -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64
     -Porg.gradle.java.installations.auto-download=false
@@ -106,13 +111,40 @@ guard:
       dotenv: guard.env
     expire_in: never
 
-test:
+github-tests:
   stage: test
-  extends: .gradle
   rules:
-    - if: $SKIP_TESTS == "true"
+    - if: $SKIP_TESTS == "true" || $TESTS_ON == "gitlab"
       when: never
     - when: on_success
+  needs: [guard]
+  script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends jq >/dev/null
+    - |
+      bash -euo pipefail <<'BASH'
+      rc=0
+      scripts/github-tests.sh otherlodehq/otherlode-agent gradle.yml "$CI_COMMIT_SHA" \
+        "build (tests on JDK 17)" "build (tests on JDK 21)" "build (tests on JDK 25)" \
+        "check with JaCoCo on every test JVM" || rc=$?
+      case "$rc" in
+        0) ;;
+        2) echo "Retry this job when that run has finished." ;;
+        3) echo "Retry this job. If GitHub limits its requests, set GITHUB_TOKEN to a token with no permissions." ;;
+        *) echo "Push the commit to a release/ branch on GitHub and retry this job when its gradle run passes." ;;
+      esac
+      [ "$rc" = 0 ] || echo "To run the tests here instead, set TESTS_ON to gitlab and start a new pipeline on $CI_COMMIT_TAG."
+      exit "$rc"
+      BASH
+
+.gitlab-suite:
+  rules:
+    - if: $SKIP_TESTS == "true" || $TESTS_ON != "gitlab"
+      when: never
+    - when: on_success
+
+test:
+  stage: test
+  extends: [.gradle, .gitlab-suite]
   needs: [guard]
   parallel:
     matrix:
@@ -123,11 +155,7 @@ test:
 
 jacoco-check:
   stage: test
-  extends: .gradle
-  rules:
-    - if: $SKIP_TESTS == "true"
-      when: never
-    - when: on_success
+  extends: [.gradle, .gitlab-suite]
   needs: [guard]
   script:
     - ./gradlew --init-script gradle/jacoco-check.init.gradle.kts check --no-daemon -Potherlode.testJdk=21 $GRADLE_JDKS
@@ -140,6 +168,8 @@ upload:
   environment: release
   needs:
     - guard
+    - job: github-tests
+      optional: true
     - job: test
       optional: true
     - job: jacoco-check

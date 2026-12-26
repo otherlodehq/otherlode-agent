@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Pushes master and the vX.Y.Z tag to origin and then to the `gitlab` remote, whose pipeline uploads to
-# Central and creates the GitLab release.
+# Tests the release commit on GitHub, on a release/ branch, then pushes master and the vX.Y.Z tag to
+# origin and then to the `gitlab` remote, whose pipeline uploads to Central and creates the GitLab release.
 # Needs git, gh (signed in, with access to otherlode-server), buf and jq. `--allow-stale-bindings`
 # skips the check that the server and the collector carry bindings at least as new as the proto,
-# for a schema change nothing reads.
+# for a schema change nothing reads. `--tests-on-gitlab` skips the GitHub tests, for when GitHub Actions
+# is down: set the CI/CD variable TESTS_ON to gitlab there first, so the pipeline runs them.
 set -euo pipefail
 
 BSR_MODULE='buf.build/gen/go/otherlode/otherlode/protocolbuffers/go'
@@ -55,6 +56,38 @@ stale_examples() { # last_version file...
   grep -nE "otherlode-(agent|testkit)[-:]$last($|[^0-9.]|\\.($|[^0-9]))" "$@" || [ $? -eq 1 ]
 }
 
+test_on_github() { # tag
+  local branch="release/$1" sha rc deadline undo
+  sha=$(git rev-parse HEAD)
+  undo="To undo: git push origin :$branch && git reset --hard origin/master"
+  git push --quiet --force origin "HEAD:refs/heads/$branch" ||
+    die "cannot push $branch to origin. To undo locally: git reset --hard origin/master"
+  echo "Testing ${sha:0:12} on GitHub, which takes about 40 minutes: https://github.com/$AGENT_REPO/actions?query=branch%3A$branch"
+  echo "Nothing is tagged until they pass. Leave this checkout alone meanwhile. If this script is interrupted: ${undo#To undo: }"
+  deadline=$((SECONDS + ${RELEASE_TEST_TIMEOUT:-7200}))
+  while :; do
+    sleep "${RELEASE_TEST_POLL:-60}"
+    rc=0
+    GITHUB_TOKEN=$(gh auth token) scripts/github-tests.sh "$AGENT_REPO" gradle.yml "$sha" \
+      "build (tests on JDK 17)" "build (tests on JDK 21)" "build (tests on JDK 25)" \
+      "check with JaCoCo on every test JVM" >"$TEST_LOG" 2>&1 || rc=$?
+    [ "$rc" -ne 0 ] || break
+    # Just after the push GitHub may list no run yet.
+    if [ "$rc" -eq 1 ] && grep -q 'did not pass these jobs' "$TEST_LOG"; then
+      cat "$TEST_LOG" >&2
+      die "the tests failed on GitHub, and nothing is tagged. $undo"
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      cat "$TEST_LOG" >&2
+      die "GitHub gave no result in time, and nothing is tagged. If GitHub Actions is down, undo, set TESTS_ON to gitlab in GitLab and use --tests-on-gitlab. $undo"
+    fi
+  done
+  cat "$TEST_LOG"
+  [ "$(git rev-parse HEAD)" = "$sha" ] && [ "$(git symbolic-ref --short HEAD)" = master ] &&
+    [ -z "$(git status --porcelain --untracked-files=no)" ] ||
+    die "this checkout changed while the tests ran, and nothing is tagged. Drop the commit ${sha:0:12} from your local master by hand, run git push origin :$branch and start again"
+}
+
 check_binding() { # label repo ref newest_commit newest_epoch
   local label=$1 repo=$2 ref=$3 newest=$4 newest_epoch=$5 gomod pin ts commit
   gomod=$(gomod_at "$repo" "$ref") || die "cannot read go.mod of $repo at $ref through gh"
@@ -97,11 +130,12 @@ check_bindings() { # last_tag
 }
 
 main() {
-  local version='' dry_run=0 allow_stale=0 arg
+  local version='' dry_run=0 allow_stale=0 on_gitlab=0 arg
   for arg in "$@"; do
     case "$arg" in
       --dry-run) dry_run=1 ;;
       --allow-stale-bindings) allow_stale=1 ;;
+      --tests-on-gitlab) on_gitlab=1 ;;
       -*) die "unknown option $arg" ;;
       *)
         [ -z "$version" ] || die "more than one version given"
@@ -110,13 +144,13 @@ main() {
     esac
   done
   [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
-    die "usage: scripts/release.sh X.Y.Z [--dry-run] [--allow-stale-bindings] (digits only, no leading zeros)"
+    die "usage: scripts/release.sh X.Y.Z [--dry-run] [--allow-stale-bindings] [--tests-on-gitlab] (digits only, no leading zeros)"
   local major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
   local tag="v$version" next="$major.$minor.$((patch + 1))-SNAPSHOT"
 
   cd "$(git rev-parse --show-toplevel)"
   local tool
-  for tool in git gh jq; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
+  for tool in git gh jq curl; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
   if [ "$allow_stale" -eq 0 ]; then command -v buf >/dev/null || die "buf is not installed"; fi
   gh auth status >/dev/null 2>&1 || die "gh is not signed in: run gh auth login"
 
@@ -163,6 +197,7 @@ $stale"
     cat <<EOT
 Dry run: no file, commit or tag changed (the fetch updated remote-tracking refs). Without --dry-run this would:
   - commit version=$version in gradle.properties as "Release $version"
+$([ "$on_gitlab" -eq 1 ] || echo "  - push that commit to release/$tag on origin, wait for its tests, then delete the branch")
   - tag $tag ("otherlode-agent $version") on that commit
   - commit version=${next} as "Begin ${next%-SNAPSHOT}"
   - git push --atomic origin master $tag
@@ -174,6 +209,11 @@ EOT
   sed -i.bak -E "s/^version=.*/version=$version/" gradle.properties && rm gradle.properties.bak
   git add gradle.properties
   git commit --quiet -m "Release $version"
+  if [ "$on_gitlab" -eq 0 ]; then
+    TEST_LOG=$(mktemp)
+    trap 'rm -f "$TEST_LOG"' EXIT
+    test_on_github "$tag"
+  fi
   git tag -a "$tag" -m "otherlode-agent $version"
   sed -i.bak -E "s/^version=.*/version=$next/" gradle.properties && rm gradle.properties.bak
   git add gradle.properties
@@ -190,11 +230,15 @@ EOT
   git push --atomic gitlab master "$tag" ||
     die "$tag is on origin, but the push to GitLab failed, so nothing is uploaded yet. Retry: git push --atomic gitlab master $tag (if it is rejected as non-fast-forward, reconcile gitlab's master first). Do not reset"
 
+  if [ "$on_gitlab" -eq 0 ]; then
+    git push --quiet origin ":refs/heads/release/$tag" || echo "Delete the branch release/$tag on origin by hand." >&2
+  fi
+
   cat <<EOT
 
 Pushed $tag. The GitLab pipeline runs at:
   https://gitlab.com/$GITLAB_REPO/-/pipelines
-It tests, uploads one Central Portal deployment and names it in the upload job's log. While publishing is
+It checks the tests, uploads one Central Portal deployment and names it in the upload job's log. While publishing is
 USER_MANAGED: publish that deployment on central.sonatype.com, then run the pipeline's central-check job,
 which creates the GitLab release once Central serves the jar. The GitHub release comes later, from the
 release workflow run by hand on $tag (Actions, Run workflow, Use workflow from: $tag); it uploads nothing.

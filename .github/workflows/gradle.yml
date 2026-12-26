@@ -2,7 +2,8 @@ name: gradle
 
 on:
   push:
-    branches: [master]
+    # scripts/release.sh tests a release commit on a release/ branch.
+    branches: [master, 'release/**']
   pull_request:
   workflow_call:
 

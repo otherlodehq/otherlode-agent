@@ -4,7 +4,7 @@
 #
 # The base is a pull request's merge base, or for a push to master the head
 # of its last successful gradle.yml run. A run that finds no base needs the
-# build.
+# build. A push to a release/ branch always needs it.
 #
 # It needs a full clone, and GH_TOKEN with actions: read for a push.
 set -euo pipefail
@@ -19,6 +19,8 @@ needed() {
 
 # In a called workflow this names the caller, such as a release.
 [[ $GITHUB_WORKFLOW_REF == */.github/workflows/gradle.yml@* ]] || needed true "called by $GITHUB_WORKFLOW_REF"
+
+[[ ${GITHUB_REF-} != refs/heads/release/* ]] || needed true "a release branch"
 
 base=
 case "$GITHUB_EVENT_NAME" in
