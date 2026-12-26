@@ -10,7 +10,27 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      needed: ${{ steps.needed.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: .github/scripts/build-needed.sh
+
   build:
+    needs: changes
+    if: needs.changes.outputs.needed != 'false'
     name: build (tests on JDK ${{ matrix.test-jdk }})
     runs-on: ubuntu-latest
     strategy:
@@ -55,6 +75,8 @@ jobs:
             endpoints-*/build/reports/tests/
 
   jacoco-check:
+    needs: changes
+    if: needs.changes.outputs.needed != 'false'
     name: check with JaCoCo on every test JVM
     runs-on: ubuntu-latest
     steps:
