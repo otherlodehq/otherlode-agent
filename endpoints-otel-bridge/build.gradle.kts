@@ -185,6 +185,7 @@ testing.suites.named<JvmTestSuite>("otelAgentTest") {
                 dependsOn(otelAgentTestAgentJar)
                 include("**/*Test.class")
                 forkEvery = 1
+                maxParallelForks = Runtime.getRuntime().availableProcessors()
                 jvmArgumentProviders.add(
                     CommandLineArgumentProvider {
                         listOf(
@@ -209,6 +210,7 @@ testing.suites.named<JvmTestSuite>("otelAgentFirstTest") {
                 dependsOn(otelAgentFirstTestAgentJar)
                 include("**/*Test.class")
                 forkEvery = 1
+                maxParallelForks = Runtime.getRuntime().availableProcessors()
                 jvmArgumentProviders.add(
                     CommandLineArgumentProvider {
                         listOf(
@@ -232,6 +234,7 @@ testing.suites.named<JvmTestSuite>("otelLibraryTest") {
                 dependsOn(otelLibraryTestAgentJar)
                 include("**/*Test.class")
                 forkEvery = 1
+                maxParallelForks = Runtime.getRuntime().availableProcessors()
                 jvmArgumentProviders.add(
                     CommandLineArgumentProvider {
                         listOf("-javaagent:${otelLibraryTestAgentJar.get().archiveFile.get().asFile.absolutePath}")

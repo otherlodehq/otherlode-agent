@@ -38,4 +38,5 @@ tasks.test {
     // The lambda factory hook changes java.lang.invoke for the whole JVM, and each test must install
     // its endpoint advice before the JDK's ServerImpl first loads.
     forkEvery = 1
+    maxParallelForks = Runtime.getRuntime().availableProcessors()
 }

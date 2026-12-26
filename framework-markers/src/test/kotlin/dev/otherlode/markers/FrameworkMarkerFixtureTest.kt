@@ -4,6 +4,8 @@ import dev.otherlode.registry.FrameworkMarkers
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
 import java.util.zip.ZipFile
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,6 +69,11 @@ class FrameworkMarkerFixtureTest {
         }
     }
 
+    private val forks =
+        Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors()) {
+            Thread(it).apply { isDaemon = true }
+        }
+
     private val completedSets = java.util.concurrent.ConcurrentHashMap<String, MutableSet<List<String>>>()
 
     @TestFactory
@@ -95,16 +102,26 @@ class FrameworkMarkerFixtureTest {
 
         fun matched(run: ForkedRun) = sets.firstOrNull { run.loadedClasses.containsAll(it) }
 
-        val baseline = ForkedJvm.run(classpath, fixture.mainClass, fixture.baselineMode)
-        val configured = ForkedJvm.run(classpath, fixture.mainClass, "configured")
-        val serving = ForkedJvm.run(classpath, fixture.mainClass, "serving")
-        val extra = fixture.alsoAbsent.associateWith { ForkedJvm.run(classpath, fixture.mainClass, it) }
-        val incomplete = fixture.notComplete.associateWith { ForkedJvm.run(classpath, fixture.mainClass, it) }
-        val complete =
+        fun start(mode: String) = CompletableFuture.supplyAsync({ ForkedJvm.run(classpath, fixture.mainClass, mode) }, forks)
+
+        val baselineRun = start(fixture.baselineMode)
+        val configuredRun = start("configured")
+        val servingRun = start("serving")
+        val extraRuns = fixture.alsoAbsent.associateWith { start(it) }
+        val incompleteRuns = fixture.notComplete.associateWith { start(it) }
+        val completeRuns =
             fixture.alsoComplete
                 .filterValues { version in it }
                 .keys
-                .associateWith { ForkedJvm.run(classpath, fixture.mainClass, it) }
+                .associateWith { start(it) }
+        val started = listOf(baselineRun, configuredRun, servingRun) + extraRuns.values + incompleteRuns.values + completeRuns.values
+        CompletableFuture.allOf(*started.toTypedArray()).exceptionally { null }.join()
+        val baseline = baselineRun.join()
+        val configured = configuredRun.join()
+        val serving = servingRun.join()
+        val extra = extraRuns.mapValues { it.value.join() }
+        val incomplete = incompleteRuns.mapValues { it.value.join() }
+        val complete = completeRuns.mapValues { it.value.join() }
 
         record(
             "${fixture.markerId} ${fixture.framework} $version: baseline=${present(baseline).size}/${all.size} " +

@@ -87,6 +87,7 @@ tasks.test {
     dependsOn(tomcat10AgentJar)
     useJUnitPlatform()
     forkEvery = 1
+    maxParallelForks = Runtime.getRuntime().availableProcessors()
     systemProperty("otherlode.servlet.patch", "false")
     jvmArgumentProviders.add(agentArguments(tomcat10AgentJar))
 }
@@ -166,6 +167,7 @@ fun containerSuite(
                 testTask.configure {
                     dependsOn(agentJar)
                     forkEvery = 1
+                    maxParallelForks = Runtime.getRuntime().availableProcessors()
                     systemProperty("otherlode.servlet.patch", patch.toString())
                     jvmArgumentProviders.add(agentArguments(agentJar))
                 }

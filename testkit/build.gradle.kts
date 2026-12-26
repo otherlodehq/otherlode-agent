@@ -284,6 +284,7 @@ val scalaFixtureModules = listOf("scala3", "scala2")
 
 tasks.test {
     useJUnitPlatform()
+    maxParallelForks = Runtime.getRuntime().availableProcessors()
     jvmArgs("-Djdk.attach.allowAttachSelf=true")
     dependsOn(scalaFixtureModules.map { ":fixtures-$it:classes" })
     doFirst {
