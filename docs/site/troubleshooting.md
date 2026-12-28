@@ -6,9 +6,17 @@ order: 150
 
 Every line that the agent logs starts with `otherlode:`, so search your application's output for that first, then search this page for the text you find. If there is no line at all:
 
-- **Your service isn't in Otherlode.** See [nothing reaches Otherlode or the collector](#nothing-reaches-otherlode-or-the-collector).
+- **Your service isn't in Otherlode.** The JVM never loaded the agent. See [no line from the agent](#no-line-from-the-agent).
 - **Your service has no endpoints.** See [an endpoint module is disabled](#an-endpoint-module-is-disabled).
 - **A method that a framework calls reads as uncalled.** See [a method a framework calls reads as uncalled](#a-method-a-framework-calls-reads-as-uncalled).
+
+## No line from the agent
+
+An agent that starts logs `otherlode: installing endpoint modules: ...`, a line that says it is off, or, when you turned endpoints off, a line that says so. If you see no line from the agent at all, the JVM most likely never loaded it, and it prints no error about that. Check these:
+
+- **`-javaagent` comes before `-jar` or the main class.** The JVM passes anything after those to your application as an argument.
+- **The flag reaches the JVM.** A start script, Gradle or a container can drop it. If you set `JAVA_TOOL_OPTIONS`, the JVM prints `Picked up JAVA_TOOL_OPTIONS: ...` when it reads it.
+- **You are reading the right output.** Spring Boot sends the agent's later lines to its own log.
 
 ## Read the agent's log
 
@@ -183,7 +191,7 @@ The agent checks once, at the first send that is at least a minute after the sta
 
 The agent sends something on every flush, even when no count has changed, so a silent service has a cause. Work through these in order:
 
-1. **Look for a line that says the agent is off.** See [the agent is disabled](#the-agent-is-disabled).
+1. **Look for a line that says the agent started or is off.** With `installing endpoint modules`, it started. If it is off, see [the agent is disabled](#the-agent-is-disabled). With no line from the agent at all, see [no line from the agent](#no-line-from-the-agent).
 2. **Wait for the first flush.** It comes at a random point in the first `flushIntervalSeconds`, 60 by default. To speed this up while you test, set the option to `1`.
 3. **Look for a failed send.** Each flush that fails logs one or more of these, and the cause is in the exception under the line:
 
@@ -193,7 +201,7 @@ The agent sends something on every flush, even when no count has changed, so a s
    otherlode: heartbeat export failed, will retry next flush
    ```
 
-4. **If there is no such line, the sends succeed.** Check that `exportUrl` points where you think it does, then look at the receiving end: [Otherlode](/docs/server/troubleshooting) or [your collector](/docs/collector/troubleshooting).
+4. **If the agent started and there is no such line, the sends succeed.** Check that `exportUrl` points where you think it does, then look at the receiving end: [Otherlode](/docs/server/troubleshooting) or [your collector](/docs/collector/troubleshooting).
 
 The agent tries again on every flush and loses no counts while the process lives. See [when the receiver is down](data-sent#when-the-receiver-is-down-or-refuses-a-payload).
 
@@ -210,11 +218,14 @@ The exception is a `java.net.ConnectException`, a `java.net.UnknownHostException
 
 ### Otherlode or the collector answers with a status
 
-The exception's message is `otherlode: unexpected status <code> from <exportUrl>/v1/otherlode/<deltas|manifest|static-baseline|class-listing>`. For the answers that Otherlode itself gives, with their reasons, see [read what ingest answers](/docs/server/connect#read-what-ingest-answers).
+The exception's message is `otherlode: unexpected status <code> from <exportUrl>/v1/otherlode/<deltas|manifest|static-baseline|class-listing>`, and then the receiver's reason if it gives one. For the answers that Otherlode itself gives, with their reasons, see [read what ingest answers](/docs/server/connect#read-what-ingest-answers).
 
 | Status | Cause and fix |
 |---|---|
-| `401`, `403` | The token is missing or wrong. Set `OTHERLODE_AUTH_TOKEN` to an ingest key, or to the collector's token if you send through one, and restart the JVM |
+| `401` with `unauthorized` | The token is missing or wrong. Set `OTHERLODE_AUTH_TOKEN` to an ingest key, or to the collector's token if you send through one, and restart the JVM |
+| `403` with `this route needs an ingest key` | The token is a read key. Create an [ingest key](/docs/server/connect#create-an-ingest-key) |
+| `403` with `redaction_required` | Your organisation accepts only redacted payloads. Send through a [collector that redacts](/docs/server/require-redaction) |
+| `401` or `403` with no reason | If you send through a collector, Otherlode refused the collector and your token is right. Look for `sink refused` in the [collector's log](/docs/collector/troubleshooting). If that isn't there, a proxy in between answered |
 | `404` | The URL reaches something else. For Otherlode, set `exportUrl` to `https://ingest.otherlode.dev` with no path. For a collector, drop any path that it doesn't expect. A proxy in between has to forward everything under `/v1/otherlode/` |
 | `301`, `302`, `307`, `308` | The agent follows no redirects. A proxy that redirects `http` to `https` is the usual cause. Put the final URL in `exportUrl` |
 | `200` or any `2xx` but `202` | Something that isn't Otherlode or a collector answered, such as a proxy with a default page. The message is `otherlode: <url> answered <code>, not 202, so the payload counts as not stored`. Fix `exportUrl` |

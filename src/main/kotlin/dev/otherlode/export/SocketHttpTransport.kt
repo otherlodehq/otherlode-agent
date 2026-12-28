@@ -198,8 +198,9 @@ private class ResponseReader(
         repeat(MAX_INTERIM_RESPONSES) {
             val reply = readHead()
             if (reply.status >= 200) {
-                skipBody(reply)
-                return reply
+                val start = CappedOutput(MAX_REPLY_BODY_BYTES)
+                readBody(reply, start)
+                return reply.withBody(start.toByteArray())
             }
         }
         throw ProtocolException("More than $MAX_INTERIM_RESPONSES interim responses")
@@ -218,34 +219,41 @@ private class ResponseReader(
         }
     }
 
-    private fun skipBody(reply: HttpReply) {
+    private fun readBody(
+        reply: HttpReply,
+        into: OutputStream,
+    ) {
         if (reply.status == 204 || reply.status == 304) return
         val length = reply.header("Content-Length")
         when {
-            reply.headers("Transfer-Encoding").any { it.endsWith("chunked", ignoreCase = true) } -> skipChunks()
-            length != null -> skip(length.toLongOrNull()?.takeIf { it >= 0 } ?: throw ProtocolException("Invalid Content-Length: \"$length\""))
-            else -> input.transferTo(DISCARD)
+            reply.headers("Transfer-Encoding").any { it.endsWith("chunked", ignoreCase = true) } -> readChunks(into)
+            length != null -> copy(length.toLongOrNull()?.takeIf { it >= 0 } ?: throw ProtocolException("Invalid Content-Length: \"$length\""), into)
+            else -> input.transferTo(into)
         }
     }
 
-    private fun skipChunks() {
+    private fun readChunks(into: OutputStream) {
         while (true) {
             val line = readLine() ?: throw EOFException("otherlode: the connection closed inside the response body")
             val size = line.substringBefore(';').trim().toLongOrNull(16)?.takeIf { it >= 0 } ?: throw ProtocolException("Invalid chunk size: \"$line\"")
             headBytes = 0
             if (size == 0L) break
-            skip(size)
+            copy(size, into)
             if (readLine() != "") throw ProtocolException("A chunk does not end where its size says")
         }
         while (!readLine().isNullOrEmpty()) Unit
     }
 
-    private fun skip(count: Long) {
+    private fun copy(
+        count: Long,
+        into: OutputStream,
+    ) {
         val buffer = ByteArray(8 * 1024)
         var left = count
         while (left > 0) {
             val read = input.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
             if (read < 0) throw EOFException("otherlode: the connection closed inside the response body")
+            into.write(buffer, 0, read)
             left -= read
         }
     }
@@ -259,9 +267,5 @@ private class ResponseReader(
             if (++headBytes > MAX_HEAD_BYTES) throw ProtocolException("The response headers are over $MAX_HEAD_BYTES bytes")
             line.write(next)
         }
-    }
-
-    private companion object {
-        val DISCARD: OutputStream = OutputStream.nullOutputStream()
     }
 }

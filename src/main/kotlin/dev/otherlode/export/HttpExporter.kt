@@ -67,11 +67,13 @@ class HttpExporter(
         for (attempt in 1..maxAttempts) {
             var retryAfter: Duration? = null
             var noticeValues: List<String> = emptyList()
+            var reason = ""
             val status =
                 try {
                     val reply = transport.post(URI.create(uri), headers, body, requestTimeout)
                     retryAfter = parseRetryAfter(reply.header("Retry-After"))
                     noticeValues = reply.headers("Otherlode-Notice")
+                    if (reply.status !in 200..299) reason = reply.refusalReason(authToken)?.let { ": $it" }.orEmpty()
                     reply.status
                 } catch (e: HeaderRefusedException) {
                     throw ExportFailedException(e.message.orEmpty())
@@ -88,9 +90,9 @@ class HttpExporter(
                     throw ExportFailedException("otherlode: $uri answered $status, not 202, so the payload counts as not stored", status)
                 }
                 if (!isRetryable(status)) {
-                    throw ExportFailedException("otherlode: unexpected status $status from $uri", status, refused = status in 400..499)
+                    throw ExportFailedException("otherlode: unexpected status $status from $uri$reason", status, refused = status in 400..499)
                 }
-                lastError = ExportFailedException("otherlode: unexpected status $status from $uri", status)
+                lastError = ExportFailedException("otherlode: unexpected status $status from $uri$reason", status)
                 if (retryAfter != null && retryAfter > maxRetryAfter) break
             }
             if (attempt < maxAttempts) {
