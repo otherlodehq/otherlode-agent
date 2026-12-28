@@ -124,9 +124,31 @@ class MainClassSuggestionTest {
             "org.springframework.boot.loader.JarLauncher",
             "io.ktor.server.netty.EngineMain",
             "org.apache.catalina.startup.Bootstrap",
+            "org.eclipse.jetty.start.Main",
+            "org.jboss.modules.Main",
+            "worker.org.gradle.process.internal.worker.GradleWorkerMain",
+            "org.apache.maven.surefire.booter.ForkedBooter",
         )) {
             assertNull(MainClassSuggestion.fromCommand("$launcher start", noJars), launcher)
         }
+    }
+
+    @Test
+    fun `the hint for unmatched rules leaves out a suggestion the rules already cover`() {
+        val suggestion = MainClassSuggestion("com.acme.shop.App", "com.acme.shop")
+        val check = "check that it names your application's own packages"
+
+        assertEquals(
+            "the main class is com.acme.shop.App; includePackages=com.acme.shop covers its package",
+            UnmatchedIncludeRules.hint(suggestion, listOf("com.acme.shpo"), emptyList()),
+        )
+        assertEquals(check, UnmatchedIncludeRules.hint(suggestion, listOf("com.acme"), emptyList()))
+        assertEquals(
+            "the main class is com.acme.shop.App, which excludePackages leaves out",
+            UnmatchedIncludeRules.hint(suggestion, listOf("com.acme"), listOf("com.acme.shop")),
+        )
+        assertEquals(check, UnmatchedIncludeRules.hint(suggestion, listOf("org.other"), listOf("com.acme.shop")))
+        assertEquals(check, UnmatchedIncludeRules.hint(null, listOf("com.acme.shpo"), emptyList()))
     }
 
     @Test

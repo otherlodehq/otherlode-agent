@@ -56,11 +56,11 @@ It carries these headers:
 
 Requests use HTTP/1.1. The agent goes through the JVM's proxy settings and trusts the JVM's truststore. It follows no redirect, so the payload and the token go only to the address you set. [`exportUrl`](configuration#exporturl) and [`authToken`](configuration#authtoken) cover how to set the token safely, the warning for a token sent over plain `http`, and the URLs the agent refuses.
 
-Only a `202` answer counts as stored. The agent doesn't read the response body, but it does read an `Otherlode-Notice` header, which Otherlode uses to say that it isn't tracking the service or the environment. Each notice is logged as a `WARNING`, at most once an hour:
+Only a `202` answer counts as stored. The agent doesn't read the response body, but it does read an `Otherlode-Notice` header, which Otherlode uses to say that it isn't tracking the service or the environment. Each notice is logged as a `WARNING`, twice at least 30 seconds apart and then at most once an hour:
 
 ```text
-otherlode: Otherlode stores this service's payloads but does not track the service, because the tenant's plan tracks no more services
-otherlode: Otherlode stores this environment's payloads but does not track the environment, because the service already watches as many environments as its cap allows
+otherlode: Otherlode stores this service's payloads but does not track the service, because the tenant's plan tracks no more services. See https://otherlode.dev/docs/server/scope#your-plan-tracks-a-fixed-number-of-services
+otherlode: Otherlode stores this environment's payloads but does not track the environment, because the service already watches as many environments as its cap allows. See https://otherlode.dev/docs/server/scope#a-service-watches-at-most-10-environments
 otherlode: Otherlode sent a notice this agent does not know: <notice>
 ```
 

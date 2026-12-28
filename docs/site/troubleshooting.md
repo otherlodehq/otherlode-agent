@@ -166,6 +166,19 @@ These lines warn about a value that the agent still uses:
 | `otherlode: the authToken value in the agent arguments appears to contain a comma, which the argument string cannot carry, so the token may be cut short. Set the token through the system property otherlode.auth.token or the environment variable OTHERLODE_AUTH_TOKEN instead` | The agent uses the part of the token before the comma. Set the token as the line says |
 | `otherlode: otelBridgeEnabled is true but endpointsEnabled is false, so the OpenTelemetry route bridge stays off` | The bridge needs `endpointsEnabled`. To use the bridge alone, turn `endpointsEnabled` on and the other modules off with [`disabledEndpointModules`](configuration#disabledendpointmodules) |
 
+## No loaded class matches includePackages
+
+```text
+otherlode: no loaded class matches includePackages=com.acme.shpo, so no method or branch is counted; the main class is com.acme.shop.ShopApplication; includePackages=com.acme.shop covers its package
+```
+
+The agent is running, but it has seen none of your code. Correct the package, or `excludePackages` when the line says it leaves your main class out, and restart. Until then Otherlode shows no findings for your methods and branches. The agent still counts [endpoints](endpoints), which don't depend on `includePackages`.
+
+The agent checks once, at the first send that is at least a minute after the start, or when the application ends if that comes first. You can ignore the line in two cases:
+
+- **Your code loads later than that**, as in an application server that is slow to deploy. The agent still counts it.
+- **The JVM isn't your application**, such as a health check that reads the same `JAVA_TOOL_OPTIONS`.
+
 ## Nothing reaches Otherlode or the collector
 
 The agent sends something on every flush, even when no count has changed, so a silent service has a cause. Work through these in order:
@@ -284,11 +297,11 @@ This happens only with both `testRun` and `staticBaselineEnabled` on. The test J
 ## Otherlode stores a payload but does not track it
 
 ```text
-otherlode: Otherlode stores this service's payloads but does not track the service, because the tenant's plan tracks no more services
-otherlode: Otherlode stores this environment's payloads but does not track the environment, because the service already watches as many environments as its cap allows
+otherlode: Otherlode stores this service's payloads but does not track the service, because the tenant's plan tracks no more services. See https://otherlode.dev/docs/server/scope#your-plan-tracks-a-fixed-number-of-services
+otherlode: Otherlode stores this environment's payloads but does not track the environment, because the service already watches as many environments as its cap allows. See https://otherlode.dev/docs/server/scope#a-service-watches-at-most-10-environments
 ```
 
-The data arrives, but no finding uses it. [Scope and environments](/docs/server/scope) says how to free a place. The agent logs each line at most once an hour. If you send through a collector, the collector logs them instead.
+The data arrives, but no finding uses it. [Scope and environments](/docs/server/scope) says how to free a place. The agent logs each line twice, at least 30 seconds apart, and then at most once an hour. If you send through a collector, the collector logs them instead.
 
 `otherlode: Otherlode sent a notice this agent does not know: <name>` is a message meant for a newer agent.
 

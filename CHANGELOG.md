@@ -9,6 +9,14 @@ the section that the release tooling reads.
 
 ## [Unreleased]
 
+### Added
+
+- **A warning when `includePackages` matches nothing.** The agent logged a healthy start and counted no method or branch. A minute or two after the start, or when the application ends, it now says that no loaded class matches, and suggests the package of your main class.
+
+### Fixed
+
+- **The warning that a service or an environment isn't tracked.** Spring Boot drops log lines while it sets up logging, and when the warning fell in that moment the agent said nothing for an hour. It now logs the warning a second time, at least 30 seconds later. The line also links to the page that says how to free a place.
+
 ## [0.1.2] - 2026-12-23
 
 ### Changed
