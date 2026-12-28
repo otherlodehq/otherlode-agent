@@ -3,6 +3,8 @@ package dev.otherlode.export
 import dev.otherlode.Agent
 import dev.otherlode.classlisting.ClassListingSender
 import dev.otherlode.config.AgentConfig
+import dev.otherlode.config.MainClassSuggestion
+import dev.otherlode.config.UnmatchedIncludeRules
 import dev.otherlode.config.CallbackAnnotationName
 import dev.otherlode.dependencies.DependencyListingRun
 import dev.otherlode.dependencies.LoadedDependencyCounter
@@ -2602,6 +2604,77 @@ class ExportSchedulerTest {
                 "com.acme.Zeta, com.acme.Bus\$Handler, com.acme.Alpha. " +
                 "A name is matched exactly; check the spelling if its classes have loaded.",
             line.message,
+        )
+    }
+
+    private fun noMatchLines(records: List<LogRecord>) = records.filter { it.message.contains("no loaded class matches") }
+
+    private val unmatchedConfig = config.copy(includePackages = listOf("com.wrong", "org.wrong"), excludePackages = emptyList())
+
+    private fun unmatchedScheduler(
+        registry: ProbeRegistry = ProbeRegistry(),
+        suggestion: MainClassSuggestion? = null,
+        now: () -> Long,
+    ) = ExportScheduler(
+        unmatchedConfig,
+        resource,
+        registry,
+        EndpointRegistry(),
+        RecordingExporter(),
+        clock = now,
+        includePackagesHint = { UnmatchedIncludeRules.hint(suggestion) },
+    )
+
+    @Test
+    fun `a minute after start a flush warns once that no loaded class matches includePackages`() {
+        var now = 0L
+        val scheduler = unmatchedScheduler(suggestion = MainClassSuggestion("com.acme.shop.App", "com.acme.shop")) { now }
+
+        val records =
+            captureLogRecords(ExportScheduler::class.java.name) {
+                now = 59_999
+                scheduler.flush()
+                now = 60_000
+                scheduler.flush()
+                scheduler.flush()
+            }
+
+        val line = noMatchLines(records).single()
+        assertEquals(JulLevel.WARNING, line.level)
+        assertEquals(
+            "otherlode: no loaded class matches includePackages=com.wrong;org.wrong, so nothing is counted; " +
+                "the main class is com.acme.shop.App; includePackages=com.acme.shop covers its package",
+            line.message,
+        )
+    }
+
+    @Test
+    fun `a flush before the first minute does not decide that no class matches`() {
+        val registry = ProbeRegistry()
+        var now = 0L
+        val scheduler = unmatchedScheduler(registry) { now }
+
+        val records =
+            captureLogRecords(ExportScheduler::class.java.name) {
+                scheduler.flush()
+                registry.recordNothingToProbe("com.wrong.Late")
+                now = 60_000
+                scheduler.flush()
+            }
+
+        assertEquals(emptyList(), noMatchLines(records))
+    }
+
+    @Test
+    fun `the flush at shutdown warns that no loaded class matches when the JVM ran for less than a minute`() {
+        val scheduler = unmatchedScheduler { 0L }
+
+        val records = captureLogRecords(ExportScheduler::class.java.name) { scheduler.flushOnShutdown(Duration.ofSeconds(5)) }
+
+        assertEquals(
+            "otherlode: no loaded class matches includePackages=com.wrong;org.wrong, so nothing is counted; " +
+                "check that it names your application's own packages",
+            noMatchLines(records).single().message,
         )
     }
 

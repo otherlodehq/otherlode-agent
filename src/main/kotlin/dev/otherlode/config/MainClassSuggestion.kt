@@ -95,3 +95,12 @@ internal object IncludeRulesRefusal {
             "package, or name a broader prefix that also covers your shared libraries"
     }
 }
+
+internal object UnmatchedIncludeRules {
+    fun hint(suggestion: MainClassSuggestion?): String =
+        if (suggestion == null) {
+            "check that it names your application's own packages"
+        } else {
+            "the main class is ${suggestion.mainClass}; includePackages=${suggestion.prefix} covers its package"
+        }
+}

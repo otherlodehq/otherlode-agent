@@ -4,6 +4,7 @@ import dev.otherlode.agentLogger
 import dev.otherlode.bootstrap.OtherlodeLoggers
 import dev.otherlode.classlisting.ClassListingSender
 import dev.otherlode.config.AgentConfig
+import dev.otherlode.config.UnmatchedIncludeRules
 import dev.otherlode.dependencies.DependencyListingRun
 import dev.otherlode.instrumentation.BootstrapHolder
 import dev.otherlode.instrumentation.LoadedClassSweep
@@ -63,6 +64,7 @@ class ExportScheduler(
     private val clock: () -> Long = System::currentTimeMillis,
     private val hasStartingPhase: Boolean = false,
     private val monotonicMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val includePackagesHint: () -> String = { UnmatchedIncludeRules.hint(null) },
 ) {
     private val log by agentLogger(ExportScheduler::class.java.name)
     private val exporter: Exporter = ManifestConfirmedExporter(exporter) { registry.manifestConfirmed }
@@ -73,6 +75,7 @@ class ExportScheduler(
     private val unreadShapesLogged = AtomicBoolean(false)
     private val receivedBytesClassesLogged = AtomicBoolean(false)
     private val callbackAnnotationsChecked = AtomicBoolean(false)
+    private val includeRulesChecked = AtomicBoolean(false)
 
     private val startedAt = clock()
     private val cacheReleaseFailureLogged = AtomicBoolean(false)
@@ -268,6 +271,7 @@ class ExportScheduler(
             maybeLogReceivedBytesClasses()
             maybeLogUnseenCallbackAnnotations(final, flushStart)
             synchronized(sweepLock) { maybeSweep(final) }
+            maybeLogNoClassMatched(final, flushStart)
             drainVerifierRejections()
             val inScope = registry.inScopeClassCount()
             val unconfirmed = (registry.unconfirmedClassCount() + endpointRegistry.unconfirmedClassCount()).toLong()
@@ -516,6 +520,23 @@ class ExportScheduler(
             "otherlode: callbackAnnotations names ${count(unseen.size.toLong(), "annotation", "annotations")} not yet seen on any " +
                 "method: ${unseen.joinToString(", ") { it.written }}. A name is matched exactly; check the spelling if its " +
                 "classes have loaded.",
+        )
+    }
+
+    private fun maybeLogNoClassMatched(
+        final: Boolean,
+        now: Long,
+    ) {
+        if (includeRulesChecked.get() || config.includePackages.isEmpty()) return
+        if (!final && now - startedAt < NO_CLASS_MATCHED_AFTER.toMillis()) return
+        if (!includeRulesChecked.compareAndSet(false, true)) return
+        if (registry.inScopeClassCount() > 0) return
+        val excluded =
+            if (config.excludePackages.isEmpty()) "" else " and is outside excludePackages=${config.excludePackages.joinToString(";")}"
+        log.log(
+            Level.WARNING,
+            "otherlode: no loaded class matches includePackages=${config.includePackages.joinToString(";")}$excluded, " +
+                "so nothing is counted; ${includePackagesHint()}",
         )
     }
 
@@ -1146,6 +1167,7 @@ class ExportScheduler(
         const val STARTING_CAP_INTERVALS: Long = 10
 
         /** How long after start the unseen callback annotations are first judged. */
+        val NO_CLASS_MATCHED_AFTER: Duration = Duration.ofMinutes(1)
         val UNSEEN_CALLBACK_ANNOTATIONS_AFTER: Duration = Duration.ofMinutes(5)
 
         /** The default upper bound on changed probes per delta POST. */

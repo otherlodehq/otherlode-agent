@@ -22,10 +22,12 @@ open class IngestNoticesTest {
 
     private val serviceMessage =
         "otherlode: Otherlode stores this service's payloads but does not track the service, " +
-            "because the tenant's plan tracks no more services"
+            "because the tenant's plan tracks no more services. " +
+            "See https://otherlode.dev/docs/server/scope#your-plan-tracks-a-fixed-number-of-services"
     private val environmentMessage =
         "otherlode: Otherlode stores this environment's payloads but does not track the environment, " +
-            "because the service already watches as many environments as its cap allows"
+            "because the service already watches as many environments as its cap allows. " +
+            "See https://otherlode.dev/docs/server/scope#a-service-watches-at-most-10-environments"
 
     @AfterTest
     fun tearDown() {
@@ -82,17 +84,21 @@ open class IngestNoticesTest {
     private fun warnings(block: () -> Unit): List<String> = captured(block).filter { it.level == JulLevel.WARNING }.map { it.message }
 
     @Test
-    fun `a 202 with a service-over-cap notice logs the service message once an hour`() {
+    fun `a notice is logged again after 30 seconds and then once an hour`() {
         val exporter = exporterFor(startServer(202, "service-over-cap"))
 
         assertEquals(listOf(serviceMessage), warnings { exporter.exportDeltaBatch(batch) })
+        clock += TimeUnit.SECONDS.toNanos(29)
         assertEquals(emptyList(), warnings { exporter.exportDeltaBatch(batch) })
+        clock += TimeUnit.SECONDS.toNanos(1)
+        assertEquals(listOf(serviceMessage), warnings { exporter.exportDeltaBatch(batch) })
 
         clock += TimeUnit.MINUTES.toNanos(59)
         assertEquals(emptyList(), warnings { exporter.exportDeltaBatch(batch) })
-
         clock += TimeUnit.MINUTES.toNanos(1)
         assertEquals(listOf(serviceMessage), warnings { exporter.exportDeltaBatch(batch) })
+        clock += TimeUnit.MINUTES.toNanos(59)
+        assertEquals(emptyList(), warnings { exporter.exportDeltaBatch(batch) })
     }
 
     @Test

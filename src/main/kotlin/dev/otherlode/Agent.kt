@@ -8,6 +8,7 @@ import dev.otherlode.classlisting.ClassListingWatch
 import dev.otherlode.config.AgentConfig
 import dev.otherlode.config.IncludeRulesRefusal
 import dev.otherlode.config.MainClassSuggestion
+import dev.otherlode.config.UnmatchedIncludeRules
 import dev.otherlode.dependencies.DependencyListingRun
 import dev.otherlode.dependencies.DependencyResolver
 import dev.otherlode.dependencies.JarClassifier
@@ -335,6 +336,7 @@ object Agent {
                     verifierWatch = verifierHook.watch(),
                     classListingBlind = { classListingWatch?.isBlind == true },
                     beforeManifest = { graceMillis, finalFlush -> instrumentedEndpoints?.beforeManifest(graceMillis, finalFlush) },
+                    includePackagesHint = { UnmatchedIncludeRules.hint(suggestionForThisJvm()) },
                 )
             scheduler = started
             val scanWorker =

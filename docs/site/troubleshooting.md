@@ -54,6 +54,16 @@ Set `includePackages` to the package your code starts with, such as `com.acme.sh
 
 If you did set it, check that it isn't blank, as with `includePackages=${APP_PACKAGES}` when `APP_PACKAGES` is unset, and that the agent didn't drop every entry, as described next. Setting only `excludePackages` isn't enough.
 
+### No loaded class matches includePackages
+
+```text
+otherlode: no loaded class matches includePackages=com.acme.shpo, so nothing is counted; the main class is com.acme.shop.ShopApplication; includePackages=com.acme.shop covers its package
+```
+
+The agent is running, but it has counted none of your code. It checks once, a minute after the start or when the application ends, whichever is first. Correct the package and restart. If your code loads later than that, as in an application server that is slow to deploy, the agent still counts it, and you can ignore the line.
+
+Until you fix it, Otherlode shows no findings for your code. It can still list a dependency as **Unloaded**, since that needs only the classpath.
+
 ### A prefix matches nothing
 
 ```text
@@ -284,11 +294,11 @@ This happens only with both `testRun` and `staticBaselineEnabled` on. The test J
 ## Otherlode stores a payload but does not track it
 
 ```text
-otherlode: Otherlode stores this service's payloads but does not track the service, because the tenant's plan tracks no more services
-otherlode: Otherlode stores this environment's payloads but does not track the environment, because the service already watches as many environments as its cap allows
+otherlode: Otherlode stores this service's payloads but does not track the service, because the tenant's plan tracks no more services. See https://otherlode.dev/docs/server/scope#your-plan-tracks-a-fixed-number-of-services
+otherlode: Otherlode stores this environment's payloads but does not track the environment, because the service already watches as many environments as its cap allows. See https://otherlode.dev/docs/server/scope#a-service-watches-at-most-10-environments
 ```
 
-The data arrives, but no finding uses it. [Scope and environments](/docs/server/scope) says how to free a place. The agent logs each line at most once an hour. If you send through a collector, the collector logs them instead.
+The data arrives, but no finding uses it. [Scope and environments](/docs/server/scope) says how to free a place. The agent logs each line twice, at least 30 seconds apart, and then at most once an hour. If you send through a collector, the collector logs them instead.
 
 `otherlode: Otherlode sent a notice this agent does not know: <name>` is a message meant for a newer agent.
 
