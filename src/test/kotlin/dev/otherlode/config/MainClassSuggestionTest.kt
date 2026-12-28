@@ -147,6 +147,7 @@ class MainClassSuggestionTest {
             "the main class is com.acme.shop.App, which excludePackages leaves out",
             UnmatchedIncludeRules.hint(suggestion, listOf("com.acme"), listOf("com.acme.shop")),
         )
+        assertEquals(check, UnmatchedIncludeRules.hint(suggestion, listOf("org.other"), listOf("com.acme.shop")))
         assertEquals(check, UnmatchedIncludeRules.hint(null, listOf("com.acme.shpo"), emptyList()))
     }
 

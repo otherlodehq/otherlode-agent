@@ -172,7 +172,7 @@ These lines warn about a value that the agent still uses:
 otherlode: no loaded class matches includePackages=com.acme.shpo, so no method or branch is counted; the main class is com.acme.shop.ShopApplication; includePackages=com.acme.shop covers its package
 ```
 
-The agent is running, but it has seen none of your code. Correct the package, or `excludePackages` when the line names that, and restart. Until then Otherlode shows no findings for your methods and branches. The agent still counts [endpoints](endpoints), which don't depend on `includePackages`.
+The agent is running, but it has seen none of your code. Correct the package, or `excludePackages` when the line says it leaves your main class out, and restart. Until then Otherlode shows no findings for your methods and branches. The agent still counts [endpoints](endpoints), which don't depend on `includePackages`.
 
 The agent checks once, at the first send that is at least a minute after the start, or when the application ends if that comes first. You can ignore the line in two cases:
 
