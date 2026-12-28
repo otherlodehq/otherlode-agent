@@ -3,9 +3,9 @@ package dev.otherlode.export
 import dev.otherlode.Agent
 import dev.otherlode.classlisting.ClassListingSender
 import dev.otherlode.config.AgentConfig
+import dev.otherlode.config.CallbackAnnotationName
 import dev.otherlode.config.MainClassSuggestion
 import dev.otherlode.config.UnmatchedIncludeRules
-import dev.otherlode.config.CallbackAnnotationName
 import dev.otherlode.dependencies.DependencyListingRun
 import dev.otherlode.dependencies.LoadedDependencyCounter
 import dev.otherlode.dependencies.StartupClasspathLister
@@ -2622,7 +2622,7 @@ class ExportSchedulerTest {
         EndpointRegistry(),
         RecordingExporter(),
         clock = now,
-        includePackagesHint = { UnmatchedIncludeRules.hint(suggestion) },
+        includePackagesHint = { UnmatchedIncludeRules.hint(suggestion, unmatchedConfig.includePackages, emptyList()) },
     )
 
     @Test
@@ -2642,7 +2642,7 @@ class ExportSchedulerTest {
         val line = noMatchLines(records).single()
         assertEquals(JulLevel.WARNING, line.level)
         assertEquals(
-            "otherlode: no loaded class matches includePackages=com.wrong;org.wrong, so nothing is counted; " +
+            "otherlode: no loaded class matches includePackages=com.wrong;org.wrong, so no method or branch is counted; " +
                 "the main class is com.acme.shop.App; includePackages=com.acme.shop covers its package",
             line.message,
         )
@@ -2672,7 +2672,7 @@ class ExportSchedulerTest {
         val records = captureLogRecords(ExportScheduler::class.java.name) { scheduler.flushOnShutdown(Duration.ofSeconds(5)) }
 
         assertEquals(
-            "otherlode: no loaded class matches includePackages=com.wrong;org.wrong, so nothing is counted; " +
+            "otherlode: no loaded class matches includePackages=com.wrong;org.wrong, so no method or branch is counted; " +
                 "check that it names your application's own packages",
             noMatchLines(records).single().message,
         )

@@ -336,7 +336,7 @@ object Agent {
                     verifierWatch = verifierHook.watch(),
                     classListingBlind = { classListingWatch?.isBlind == true },
                     beforeManifest = { graceMillis, finalFlush -> instrumentedEndpoints?.beforeManifest(graceMillis, finalFlush) },
-                    includePackagesHint = { UnmatchedIncludeRules.hint(suggestionForThisJvm()) },
+                    includePackagesHint = { UnmatchedIncludeRules.hint(suggestionForThisJvm(), config.includePackages, config.excludePackages) },
                 )
             scheduler = started
             val scanWorker =

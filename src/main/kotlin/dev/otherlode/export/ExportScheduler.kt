@@ -64,7 +64,7 @@ class ExportScheduler(
     private val clock: () -> Long = System::currentTimeMillis,
     private val hasStartingPhase: Boolean = false,
     private val monotonicMillis: () -> Long = { System.nanoTime() / 1_000_000 },
-    private val includePackagesHint: () -> String = { UnmatchedIncludeRules.hint(null) },
+    private val includePackagesHint: () -> String = { UnmatchedIncludeRules.hint(null, emptyList(), emptyList()) },
 ) {
     private val log by agentLogger(ExportScheduler::class.java.name)
     private val exporter: Exporter = ManifestConfirmedExporter(exporter) { registry.manifestConfirmed }
@@ -536,7 +536,7 @@ class ExportScheduler(
         log.log(
             Level.WARNING,
             "otherlode: no loaded class matches includePackages=${config.includePackages.joinToString(";")}$excluded, " +
-                "so nothing is counted; ${includePackagesHint()}",
+                "so no method or branch is counted; ${includePackagesHint()}",
         )
     }
 
@@ -1167,8 +1167,10 @@ class ExportScheduler(
         const val STARTING_CAP_INTERVALS: Long = 10
 
         /** How long after start the unseen callback annotations are first judged. */
-        val NO_CLASS_MATCHED_AFTER: Duration = Duration.ofMinutes(1)
         val UNSEEN_CALLBACK_ANNOTATIONS_AFTER: Duration = Duration.ofMinutes(5)
+
+        /** How long after start a flush first judges whether any class matched the include rules. */
+        val NO_CLASS_MATCHED_AFTER: Duration = Duration.ofMinutes(1)
 
         /** The default upper bound on changed probes per delta POST. */
         const val DEFAULT_MAX_DELTAS_PER_BATCH: Int = 20_000

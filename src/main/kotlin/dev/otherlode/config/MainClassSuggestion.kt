@@ -10,7 +10,18 @@ internal data class MainClassSuggestion(
     val prefix: String,
 ) {
     companion object {
-        private val FRAMEWORK_PREFIXES = listOf("org.springframework.boot.loader", "io.ktor.server", "org.apache.catalina")
+        private val FRAMEWORK_PREFIXES =
+            listOf(
+                "org.springframework.boot.loader",
+                "io.ktor.server",
+                "org.apache.catalina",
+                "org.eclipse.jetty",
+                "org.jboss.modules",
+                "org.gradle",
+                "worker.org.gradle",
+                "org.apache.maven",
+                "org.codehaus.plexus.classworlds",
+            )
 
         private val ARCHIVE_SUFFIXES = listOf(".jar", ".war")
 
@@ -97,8 +108,12 @@ internal object IncludeRulesRefusal {
 }
 
 internal object UnmatchedIncludeRules {
-    fun hint(suggestion: MainClassSuggestion?): String =
-        if (suggestion == null) {
+    fun hint(
+        suggestion: MainClassSuggestion?,
+        includePackages: List<String>,
+        excludePackages: List<String>,
+    ): String =
+        if (suggestion == null || (includePackages + excludePackages).any { TypeMatchPolicy.isUnderPrefix(suggestion.mainClass, it) }) {
             "check that it names your application's own packages"
         } else {
             "the main class is ${suggestion.mainClass}; includePackages=${suggestion.prefix} covers its package"

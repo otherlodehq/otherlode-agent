@@ -54,16 +54,6 @@ Set `includePackages` to the package your code starts with, such as `com.acme.sh
 
 If you did set it, check that it isn't blank, as with `includePackages=${APP_PACKAGES}` when `APP_PACKAGES` is unset, and that the agent didn't drop every entry, as described next. Setting only `excludePackages` isn't enough.
 
-### No loaded class matches includePackages
-
-```text
-otherlode: no loaded class matches includePackages=com.acme.shpo, so nothing is counted; the main class is com.acme.shop.ShopApplication; includePackages=com.acme.shop covers its package
-```
-
-The agent is running, but it has counted none of your code. It checks once, a minute after the start or when the application ends, whichever is first. Correct the package and restart. If your code loads later than that, as in an application server that is slow to deploy, the agent still counts it, and you can ignore the line.
-
-Until you fix it, Otherlode shows no findings for your code. It can still list a dependency as **Unloaded**, since that needs only the classpath.
-
 ### A prefix matches nothing
 
 ```text
@@ -175,6 +165,19 @@ These lines warn about a value that the agent still uses:
 | `otherlode: authToken is set but exportUrl is not, so the token goes to the default http://localhost:4319` | Set `exportUrl`. If the default is what you want, set it to that and the warning stops |
 | `otherlode: the authToken value in the agent arguments appears to contain a comma, which the argument string cannot carry, so the token may be cut short. Set the token through the system property otherlode.auth.token or the environment variable OTHERLODE_AUTH_TOKEN instead` | The agent uses the part of the token before the comma. Set the token as the line says |
 | `otherlode: otelBridgeEnabled is true but endpointsEnabled is false, so the OpenTelemetry route bridge stays off` | The bridge needs `endpointsEnabled`. To use the bridge alone, turn `endpointsEnabled` on and the other modules off with [`disabledEndpointModules`](configuration#disabledendpointmodules) |
+
+## No loaded class matches includePackages
+
+```text
+otherlode: no loaded class matches includePackages=com.acme.shpo, so no method or branch is counted; the main class is com.acme.shop.ShopApplication; includePackages=com.acme.shop covers its package
+```
+
+The agent is running, but it has seen none of your code. Correct the package and restart. Until then Otherlode shows no findings for your methods and branches. The agent still counts [endpoints](endpoints), which don't depend on `includePackages`.
+
+The agent checks once, at the first send that is at least a minute after the start, or when the application ends if that comes first. You can ignore the line in two cases:
+
+- **Your code loads later than that**, as in an application server that is slow to deploy. The agent still counts it.
+- **The JVM isn't your application**, such as a health check that reads the same `JAVA_TOOL_OPTIONS`.
 
 ## Nothing reaches Otherlode or the collector
 

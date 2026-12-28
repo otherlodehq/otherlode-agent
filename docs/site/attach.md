@@ -80,7 +80,7 @@ java \
 
 `-javaagent` must come before `-jar` or the main class, because the JVM passes everything after those to your application.
 
-Always set `serviceName`. Without it the service arrives as `unknown_service:java`, which takes one of the services that [your plan tracks](/docs/server/scope#your-plan-tracks-a-fixed-number-of-services). So does a misspelled name.
+Set `serviceName` yourself. Without it the agent [looks for a name](configuration#service-name-detection), such as the jar's, and sends `unknown_service:java` when it finds none. Each new name, a misspelled one included, takes one of the services that [your plan tracks](/docs/server/scope#your-plan-tracks-a-fixed-number-of-services).
 
 You can also set each option as a system property or an environment variable, such as `OTHERLODE_INCLUDE_PACKAGES`. If an option is set in more than one place, the flag wins, then the system property, then the environment variable. An option's value can't contain a comma in the flag, so set a value that needs one in either of the other ways. [Configuration options](configuration) lists every option with its names.
 
@@ -139,6 +139,8 @@ Then set the options as environment variables, which a deployment can change wit
 
 ```yaml
 env:
+  - name: OTHERLODE_SERVICE_NAME
+    value: shop
   - name: OTHERLODE_INCLUDE_PACKAGES
     value: com.acme.shop
   - name: OTHERLODE_EXPORT_URL
@@ -179,7 +181,7 @@ It lists the web frameworks that the agent supports, whether or not you use them
 | `otherlode: agent failed to start and is disabled for this JVM` | Something else went wrong, and a stack trace follows. It can come after the `installing endpoint modules` line. See [another startup failure](troubleshooting#another-startup-failure) |
 | `otherlode: disabled by configuration, nothing will be instrumented or exported` | `enabled` is `false`. See [Turn the agent off](#turn-the-agent-off) |
 
-About a minute later the agent may log `otherlode: no loaded class matches includePackages=...`. It is running, but the packages you gave aren't your application's. See [no loaded class matches](troubleshooting#no-loaded-class-matches-includepackages).
+A minute or two later the agent may log `otherlode: no loaded class matches includePackages=...`. It is running, but the packages you gave aren't your application's. See [no loaded class matches](troubleshooting#no-loaded-class-matches-includepackages).
 
 A line that starts `otherlode: ignoring unknown agent option` means that you misspelled an option's name. The agent runs without that option, and the line lists the names that exist.
 

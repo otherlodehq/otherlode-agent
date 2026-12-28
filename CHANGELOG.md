@@ -11,7 +11,7 @@ the section that the release tooling reads.
 
 ### Added
 
-- **A warning when `includePackages` matches nothing.** The agent logged a healthy start and counted nothing. A minute after the start, or when the application ends, it now says that no loaded class matches, and suggests the package of your main class.
+- **A warning when `includePackages` matches nothing.** The agent logged a healthy start and counted no method or branch. A minute or two after the start, or when the application ends, it now says that no loaded class matches, and suggests the package of your main class.
 
 ### Fixed
 
