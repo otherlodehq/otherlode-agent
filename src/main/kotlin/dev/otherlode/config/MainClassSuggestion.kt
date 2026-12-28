@@ -113,7 +113,9 @@ internal object UnmatchedIncludeRules {
         includePackages: List<String>,
         excludePackages: List<String>,
     ): String =
-        if (suggestion == null || (includePackages + excludePackages).any { TypeMatchPolicy.isUnderPrefix(suggestion.mainClass, it) }) {
+        if (suggestion != null && excludePackages.any { TypeMatchPolicy.isUnderPrefix(suggestion.mainClass, it) }) {
+            "the main class is ${suggestion.mainClass}, which excludePackages leaves out"
+        } else if (suggestion == null || includePackages.any { TypeMatchPolicy.isUnderPrefix(suggestion.mainClass, it) }) {
             "check that it names your application's own packages"
         } else {
             "the main class is ${suggestion.mainClass}; includePackages=${suggestion.prefix} covers its package"
