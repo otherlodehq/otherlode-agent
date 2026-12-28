@@ -15,7 +15,7 @@ repositories {
 val openTelemetryInstrumentationApiVersion = "2.0.0"
 
 // A newer release for the tests, matched to the OpenTelemetry SDK version below. The framework
-// canary sets both to the newest release of their lines.
+// canary sets the newest release and the SDK it is built for.
 val openTelemetryInstrumentationApiTestVersion = providers.gradleProperty("otherlode.framework.otelInstrumentationApi").getOrElse("2.31.1")
 val openTelemetrySdkVersion = providers.gradleProperty("otherlode.framework.otelSdk").getOrElse("1.65.0")
 

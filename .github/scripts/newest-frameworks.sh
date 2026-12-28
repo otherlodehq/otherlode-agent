@@ -13,6 +13,12 @@ newest() {
   versions "$1" | { grep -E "$2" || true; } | sort -V | tail -n 1
 }
 
+otel_sdk_for() {
+  curl --fail --silent --show-error --location --retry 3 "$central/$otelApi/$1/${otelApi##*/}-$1.pom" \
+    | tr -d '[:space:]' \
+    | sed -n 's|.*<artifactId>opentelemetry-api</artifactId><version>\(1\.[0-9]*\.[0-9]*\)</version>.*|\1|p'
+}
+
 require() {
   if [[ -z "$1" ]]; then
     echo "no stable release found for $2" >&2
@@ -68,7 +74,6 @@ jetty12="$(newest "$jettyEe10" '^12\.0\.[0-9]+$')"
 undertowVersion="$(newest "$undertow" '^2\.3\.[0-9]+\.Final$')"
 springBoot3="$(newest "$springBootStarter" '^3\.[0-9]+\.[0-9]+$')"
 otelApiVersion="$(newest "$otelApi" '^2\.[0-9]+\.[0-9]+$')"
-otelSdkVersion="$(newest "$otelSdk" '^1\.[0-9]+\.[0-9]+$')"
 
 require "$spring53" "Spring Framework 5.3"
 require "$spring6" "Spring Framework 6"
@@ -95,7 +100,9 @@ require "$jetty12" "Jetty 12.0 (ee10)"
 require "$undertowVersion" "Undertow 2.3"
 require "$springBoot3" "Spring Boot 3"
 require "$otelApiVersion" "opentelemetry-instrumentation-api 2"
-require "$otelSdkVersion" "opentelemetry-sdk 1"
+# OpenTelemetry's incubator API changes between SDK releases, so a newer SDK can break this pair on its own.
+otelSdkVersion="$(otel_sdk_for "$otelApiVersion")"
+require "$otelSdkVersion" "opentelemetry-sdk in the pom of opentelemetry-instrumentation-api $otelApiVersion"
 
 warn_newer_major "$spring" 7 "Spring Framework"
 warn_newer_major "$ktor" 3 "Ktor"

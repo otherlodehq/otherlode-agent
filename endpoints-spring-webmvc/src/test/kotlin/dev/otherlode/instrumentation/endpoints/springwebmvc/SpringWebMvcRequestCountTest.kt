@@ -440,13 +440,24 @@ class SpringWebMvcRequestCountTest {
     }
 
     @Test
-    fun `an introspector lookup or a preflight on a resources route is no call`() {
+    fun `an introspector lookup on a resources route is no call`() {
+        withModule { registry ->
+            val location = directoryResource(staticDirectory())
+            val context = buildFunctionalWebApplicationContext(resources("/static/**", location))
+
+            introspectorLookup(context, "/static/app.js")
+
+            assertEquals(emptyMap(), hits(registry))
+        }
+    }
+
+    @Test
+    fun `a preflight on a resources route is no call`() {
         withModule { registry ->
             val location = directoryResource(staticDirectory())
             val context = buildFunctionalWebApplicationContext(resources("/static/**", location))
             val mockMvc = MockMvcBuilders.webAppContextSetup(context).build()
 
-            introspectorLookup(context, "/static/app.js")
             mockMvc.perform(options("/static/app.js").header("Origin", "http://example.com").header("Access-Control-Request-Method", "GET"))
 
             assertEquals(emptyMap(), hits(registry))
