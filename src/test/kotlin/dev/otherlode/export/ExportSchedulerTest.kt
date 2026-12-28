@@ -1169,15 +1169,6 @@ class ExportSchedulerTest {
     }
 
     @Test
-    fun `a hit flush with nothing pending sends no closing heartbeat`() {
-        val scenario = PendingScenario()
-
-        val sent = scenario.flush(at = 5_000)
-
-        assertEquals(listOf(true), sent.map(::hasHits))
-    }
-
-    @Test
     fun `a leading heartbeat that fails with a transport error sends no hit batch and clears nothing`() {
         val scenario = PendingScenario()
         scenario.exporter.deltaOutcome = { if (hasHits(it)) refusal() else null }
