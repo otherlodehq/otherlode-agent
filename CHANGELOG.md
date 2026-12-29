@@ -11,6 +11,7 @@ the section that the release tooling reads.
 
 ### Changed
 
+- **The static baseline reads the modules packed inside a Spring Boot jar.** It opens the nested jars that hold a class your include rules cover. Classes in those modules that never loaded were missing from the report, so expect more of them after you upgrade.
 - **A send that fails without a status names the address.** The message was the JVM's own, such as `java.net.ConnectException`, which didn't say where the agent had sent to.
 
 ### Fixed

@@ -2,6 +2,7 @@ package dev.otherlode.instrumentation.staticscan
 
 import dev.otherlode.ClassFileSupport
 import dev.otherlode.config.AgentConfig
+import dev.otherlode.dependencies.TestJars
 import dev.otherlode.export.BodyKind
 import dev.otherlode.export.CallEdge
 import dev.otherlode.export.CallEdgeKind
@@ -256,7 +257,7 @@ class StaticBaselineScannerTest {
     }
 
     @Test
-    fun `finds a declared class nested under BOOT-INF slash classes, and ignores BOOT-INF slash lib nested jars`() {
+    fun `finds a class under BOOT-INF slash classes, and ignores the nested jars of a jar that is no Spring Boot application`() {
         val jar =
             jarRoot(
                 "BOOT-INF/classes/com/example/target/SampleTarget.class" to sampleTargetBytes,
@@ -278,6 +279,97 @@ class StaticBaselineScannerTest {
         val result = scanner.scan(listOf(jar))
 
         assertTrue(result.declaredClasses.any { it.className == "com.example.target.SampleTarget" })
+    }
+
+    private fun bootJar(vararg entries: Pair<String, ByteArray>): File =
+        File(directoryRoot(), "app.jar").also {
+            TestJars.write(it.toPath(), entries.toList(), mapOf("Spring-Boot-Lib" to "BOOT-INF/lib/"))
+        }
+
+    @Test
+    fun `finds a declared class in a library jar of a Spring Boot jar`() {
+        val module = TestJars.bytes(listOf("com/example/target/SampleTarget.class" to sampleTargetBytes))
+        val library = TestJars.bytes(listOf("org/lib/Library.class" to otherTargetBytes))
+        val jar =
+            bootJar(
+                "BOOT-INF/classes/com/example/other/OtherTarget.class" to otherTargetBytes,
+                "BOOT-INF/lib/library-1.0.jar" to library,
+                "BOOT-INF/lib/module-1.0.jar" to module,
+            )
+
+        val result = StaticBaselineScanner(listOf("com.example")).scan(listOf(jar))
+
+        assertEquals(
+            listOf("com.example.other.OtherTarget", "com.example.target.SampleTarget"),
+            result.declaredClasses.map { it.className }.sorted(),
+        )
+        assertEquals(setOf("com.example.other.OtherTarget"), result.ownClassNames)
+        assertEquals(setOf("com.example.target.SampleTarget"), result.flatJarClassNames)
+    }
+
+    @Test
+    fun `a class under BOOT-INF slash classes wins over the copy in a library jar`() {
+        val module =
+            TestJars.bytes(
+                listOf(
+                    "com/example/target/SampleTarget.class" to byteArrayOf(1, 2),
+                    "com/example/other/OtherTarget.class" to otherTargetBytes,
+                ),
+            )
+        val jar =
+            bootJar(
+                "BOOT-INF/lib/module-1.0.jar" to module,
+                "BOOT-INF/classes/com/example/target/SampleTarget.class" to sampleTargetBytes,
+            )
+
+        val result = StaticBaselineScanner(listOf("com.example")).scan(listOf(jar))
+
+        assertEquals(2, result.declaredClasses.size)
+        assertTrue(result.unreadableClasses.isEmpty())
+    }
+
+    @Test
+    fun `reads the copy a multi-release library jar gives this runtime`() {
+        val module =
+            TestJars.bytes(
+                listOf(
+                    "com/example/target/SampleTarget.class" to byteArrayOf(1, 2),
+                    "META-INF/versions/9/com/example/target/SampleTarget.class" to sampleTargetBytes,
+                ),
+                mapOf("Multi-Release" to "true"),
+            )
+
+        val result = StaticBaselineScanner(listOf("com.example")).scan(listOf(bootJar("BOOT-INF/lib/module-1.0.jar" to module)))
+
+        assertEquals(listOf("com.example.target.SampleTarget"), result.declaredClasses.map { it.className })
+    }
+
+    @Test
+    fun `a library jar that cannot be read is left out and the rest is scanned`() {
+        val jar =
+            bootJar(
+                "BOOT-INF/classes/com/example/target/SampleTarget.class" to sampleTargetBytes,
+                "BOOT-INF/lib/broken-1.0.jar" to byteArrayOf(1, 2, 3, 4),
+            )
+
+        val result = StaticBaselineScanner(listOf("com.example")).scan(listOf(jar))
+
+        assertEquals(listOf("com.example.target.SampleTarget"), result.declaredClasses.map { it.className })
+    }
+
+    @Test
+    fun `finds a declared class in a library jar of an unpacked Spring Boot application`() {
+        val root = directoryRoot("BOOT-INF/classes/com/example/target/SampleTarget.class" to sampleTargetBytes)
+        File(root, "META-INF").mkdirs()
+        File(root, "META-INF/MANIFEST.MF").writeText("Manifest-Version: 1.0\nSpring-Boot-Lib: BOOT-INF/lib/\n\n")
+        TestJars.write(root.toPath().resolve("BOOT-INF/lib/module.jar"), listOf("com/example/other/OtherTarget.class" to otherTargetBytes))
+
+        val result = StaticBaselineScanner(listOf("com.example")).scan(listOf(root))
+
+        assertEquals(
+            listOf("com.example.other.OtherTarget", "com.example.target.SampleTarget"),
+            result.declaredClasses.map { it.className }.sorted(),
+        )
     }
 
     @Test

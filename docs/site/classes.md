@@ -43,11 +43,11 @@ The scan runs once per process, on a background thread. It does not delay the st
 
 ### What the scan covers
 
-The scan reads what the JVM's own class loader reads from the classpath: every directory and jar in `java.class.path`, and every jar or directory that a jar's manifest names in `Class-Path`, so it finds the libraries of an application started with `java -jar app.jar`. In a Spring Boot jar or a WAR, packed or unpacked, it also reads your classes under `BOOT-INF/classes/` or `WEB-INF/classes/`. Where the classpath holds several copies of a class, or a multi-release jar holds several versions, the scan takes the copy the JVM would load.
+The scan reads what the JVM's own class loader reads from the classpath: every directory and jar in `java.class.path`, and every jar or directory that a jar's manifest names in `Class-Path`, so it finds the libraries of an application started with `java -jar app.jar`. In a Spring Boot jar or a WAR, packed or unpacked, it also reads your classes under `BOOT-INF/classes/` or `WEB-INF/classes/`, and the jars under `BOOT-INF/lib/`, `WEB-INF/lib/` and `WEB-INF/lib-provided/` that hold a class your include rules cover. The modules of your own application that are packed as nested jars are therefore in the scan. Where the classpath holds several copies of a class, or a multi-release jar holds several versions, the scan takes the copy the JVM would load.
 
 It cannot see these classes, so Otherlode never reports them as never loaded:
 
-- **Classes in nested jars.** The scan does not open the jars under `BOOT-INF/lib/` or `WEB-INF/lib/`, or the library folders of an unpacked application. If your application is built from several modules, the modules packed as nested jars are among them.
+- **Classes in nested jars that Spring Boot's launcher doesn't read**, such as the libraries of a WAR that Spring Boot didn't build.
 - **Classes found at run time.** A WAR that Tomcat deploys is not on `java.class.path` when you start Tomcat with `java -cp bootstrap.jar:tomcat-juli.jar org.apache.catalina.startup.Bootstrap start`. Nor are the jars that a plugin loader finds in a directory of its own.
 - **Classes on the module path.** The scan reads only `java.class.path`, so an application started with `--module-path` sends a scan with none of its modules in it.
 - **Jars added after the scan**, since it does not run again until the JVM restarts.

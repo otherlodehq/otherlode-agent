@@ -154,7 +154,14 @@ mvn compile org.codehaus.mojo:exec-maven-plugin:3.8.0:exec -Dexec.executable=jav
 	-Dexec.args="-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev -cp %classpath com.acme.shop.ShopApplication"
 ```
 
-Leave `%classpath` as it is, since the plugin replaces it with your project's classpath. The plugin's `java` goal can't take the flag, because it runs your class inside Maven's own JVM.
+In a project with several modules, install them once, then start the one that holds your main class with `-pl`. Without it, Maven runs the goal in the parent and in every library too:
+
+```bash
+mvn install -DskipTests
+mvn -pl shop-api spring-boot:run -Dspring-boot.run.jvmArguments="-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev"
+```
+
+Run `mvn install` again after you change another module. With the Exec plugin, leave `%classpath` as it is, since the plugin replaces it with your project's classpath. The plugin's `java` goal can't take the flag, because it runs your class inside Maven's own JVM.
 
 ### Spring Boot fat jar
 

@@ -507,13 +507,13 @@ class StaticBaselineSearchOrderTest {
 
             assertEquals(listOf("fromApp"), methodsOfDup(result), classes)
             val inScope = result.allClassNames().filterTo(sortedSetOf()) { it.startsWith("com.example.target.") }
-            assertEquals(setOf(dupClassName), inScope, classes)
+            assertEquals(setOf(dupClassName, "com.example.target.Core"), inScope, classes)
             assertTrue("org.springframework.boot.loader.JarLauncher" in result.ownClassNames, classes)
             assertTrue(warnings.isEmpty(), warnings.joinToString { it.message })
             assertTrue(!detector.shouldWarnAbout(dupClassName), classes)
             assertEquals(
                 ClassLister(listOf("com.example.target"), emptyList(), app.path).list(),
-                (inScope + "com.example.target.Core").sorted(),
+                inScope.sorted(),
                 classes,
             )
         }
@@ -530,7 +530,7 @@ class StaticBaselineSearchOrderTest {
     }
 
     @Test
-    fun `a packed Spring Boot jar still declares its nested classes and not its library jars`() {
+    fun `a packed Spring Boot jar declares its nested classes and those of its library jars`() {
         val inner = ByteArrayOutputStream()
         ZipOutputStream(inner).use { out ->
             out.putNextEntry(ZipEntry("com/example/target/Core.class"))
@@ -547,7 +547,7 @@ class StaticBaselineSearchOrderTest {
         val result = scan(packed)
 
         assertEquals(listOf("fromApp"), methodsOfDup(result))
-        assertEquals(setOf(dupClassName), result.allClassNames())
+        assertEquals(setOf(dupClassName, "com.example.target.Core"), result.allClassNames())
     }
 
     @Test
