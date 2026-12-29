@@ -25,7 +25,7 @@ This step is optional. Put the jar, its `.asc` file and `SHA256SUMS` from the Gi
 ```bash
 shasum -a 256 -c SHA256SUMS
 curl -fsS https://keys.openpgp.org/vks/v1/by-fingerprint/6ADEE1CAE6B2E45E563BB72A7ECB167DB0FA59B3 | gpg --import
-gpg --verify otherlode-agent-0.1.3.jar.asc otherlode-agent-0.1.3.jar
+gpg --verify otherlode-agent-0.1.4.jar.asc otherlode-agent-0.1.4.jar
 ```
 
 On Linux, `sha256sum -c SHA256SUMS` does the same as the first command. Each file should read `OK`.
@@ -74,7 +74,7 @@ After the jar's path, write `=` and then the options as `key=value` pairs separa
 ```bash
 export OTHERLODE_AUTH_TOKEN=<your ingest key>
 java \
-	-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev \
+	-javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev \
 	-jar shop.jar
 ```
 
@@ -94,7 +94,7 @@ For a project that uses the `application` plugin, add the flag to `run`:
 
 ```kotlin
 tasks.named<JavaExec>("run") {
-	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev")
+	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev")
 }
 ```
 
@@ -102,7 +102,7 @@ To put the flag in the start scripts that `installDist` writes, set `application
 
 ```kotlin
 application {
-	applicationDefaultJvmArgs = listOf("-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev")
+	applicationDefaultJvmArgs = listOf("-javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev")
 }
 ```
 
@@ -112,7 +112,7 @@ A Spring Boot project uses `bootRun` in place of `run`:
 
 ```kotlin
 tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
-	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev")
+	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev")
 }
 ```
 
@@ -123,17 +123,17 @@ In a `build.gradle` file, the same three are:
 ```groovy
 // The application plugin's run task
 tasks.named('run') {
-	jvmArgs '-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev'
+	jvmArgs '-javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev'
 }
 
 // The start scripts and run
 application {
-	applicationDefaultJvmArgs = ['-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev']
+	applicationDefaultJvmArgs = ['-javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev']
 }
 
 // Spring Boot
 tasks.named('bootRun') {
-	jvmArgs '-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev'
+	jvmArgs '-javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev'
 }
 ```
 
@@ -144,21 +144,21 @@ To attach the agent to your tests, see [the testkit](testkit).
 A Spring Boot project takes the flag on the command line:
 
 ```bash
-mvn spring-boot:run -Dspring-boot.run.jvmArguments="-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev"
+mvn spring-boot:run -Dspring-boot.run.jvmArguments="-javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev"
 ```
 
 In any other project, start your main class with the Exec plugin's `exec` goal:
 
 ```bash
 mvn compile org.codehaus.mojo:exec-maven-plugin:3.8.0:exec -Dexec.executable=java \
-	-Dexec.args="-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev -cp %classpath com.acme.shop.ShopApplication"
+	-Dexec.args="-javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev -cp %classpath com.acme.shop.ShopApplication"
 ```
 
 In a project with several modules, install them once, then start the one that holds your main class with `-pl`. Without it, Maven runs the goal in the parent and in every library too:
 
 ```bash
 mvn install -DskipTests
-mvn -pl shop-api spring-boot:run -Dspring-boot.run.jvmArguments="-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev"
+mvn -pl shop-api spring-boot:run -Dspring-boot.run.jvmArguments="-javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev"
 ```
 
 Run `mvn install` again after you change another module. With the Exec plugin, leave `%classpath` as it is, since the plugin replaces it with your project's classpath. The plugin's `java` goal can't take the flag, because it runs your class inside Maven's own JVM.
@@ -168,7 +168,7 @@ Run `mvn install` again after you change another module. With the Exec plugin, l
 Run the fat jar with the flag before `-jar`. The jar itself needs no change:
 
 ```bash
-java -javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev -jar shop.jar
+java -javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev -jar shop.jar
 ```
 
 Take `includePackages` from your own code's package, and ignore the Spring Boot launcher that the jar's manifest names as its main class.
@@ -178,7 +178,7 @@ Take `includePackages` from your own code's package, and ignore the Spring Boot 
 If you would rather not edit the image's start script, put the flag in `JAVA_TOOL_OPTIONS`, which every JVM reads when it starts:
 
 ```dockerfile
-COPY otherlode-agent-0.1.3.jar /opt/otherlode/otherlode-agent.jar
+COPY otherlode-agent-0.1.4.jar /opt/otherlode/otherlode-agent.jar
 ENV JAVA_TOOL_OPTIONS="-javaagent:/opt/otherlode/otherlode-agent.jar"
 ```
 
@@ -249,7 +249,7 @@ A cause such as `unexpected status 401 from https://ingest.otherlode.dev/v1/othe
 To switch off an agent that an image or a script already attaches, set `OTHERLODE_ENABLED` to `false` and restart:
 
 ```bash
-OTHERLODE_ENABLED=false java -javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=includePackages=com.acme.shop -jar shop.jar
+OTHERLODE_ENABLED=false java -javaagent:/opt/otherlode/otherlode-agent-0.1.4.jar=includePackages=com.acme.shop -jar shop.jar
 ```
 
 The agent then instruments nothing, sends nothing and logs one line at `INFO`:
