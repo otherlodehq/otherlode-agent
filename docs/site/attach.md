@@ -92,7 +92,7 @@ For a project that uses the `application` plugin, add the flag to `run`:
 
 ```kotlin
 tasks.named<JavaExec>("run") {
-	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=serviceName=shop,includePackages=com.acme.shop")
+	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev")
 }
 ```
 
@@ -100,7 +100,7 @@ To put the flag in the start scripts that `installDist` writes, set `application
 
 ```kotlin
 application {
-	applicationDefaultJvmArgs = listOf("-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=serviceName=shop,includePackages=com.acme.shop")
+	applicationDefaultJvmArgs = listOf("-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev")
 }
 ```
 
@@ -110,7 +110,7 @@ A Spring Boot project uses `bootRun` in place of `run`:
 
 ```kotlin
 tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
-	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=serviceName=shop,includePackages=com.acme.shop")
+	jvmArgs("-javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev")
 }
 ```
 
@@ -121,7 +121,7 @@ To attach the agent to your tests, see [the testkit](testkit).
 Run the fat jar with the flag before `-jar`. The jar itself needs no change:
 
 ```bash
-java -javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=serviceName=shop,includePackages=com.acme.shop -jar shop.jar
+java -javaagent:/opt/otherlode/otherlode-agent-0.1.2.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev -jar shop.jar
 ```
 
 Take `includePackages` from your own code's package, and ignore the Spring Boot launcher that the jar's manifest names as its main class.
@@ -170,7 +170,7 @@ Check the log first, then Otherlode.
 INFO: otherlode: installing endpoint modules: javalin-6, javalin-7, jaxrs, jdk-httpserver, ktor-2, ktor-3, micronaut, micronaut-3, servlet, spring-webflux, spring-webmvc, vertx-web
 ```
 
-It lists the web frameworks that the agent supports, whether or not you use them. If one of these lines is there too, or in its place, the agent is off:
+It lists the web frameworks that the agent supports, whether or not you use them. If no line from the agent is there at all, the JVM never loaded it, most often because [`-javaagent` came after `-jar`](troubleshooting#no-line-from-the-agent). If one of these lines is there too, or in its place, the agent is off:
 
 | Line | What it means |
 |---|---|
@@ -195,7 +195,7 @@ If a send fails, the agent logs a warning with the cause under it, and tries aga
 otherlode: delta export failed, will retry next flush
 ```
 
-A cause such as `unexpected status 401 from https://ingest.otherlode.dev/v1/otherlode/deltas` means that the ingest key or the collector's token is missing or wrong. [Troubleshooting](troubleshooting#nothing-reaches-otherlode-or-the-collector) goes through the other causes.
+A cause such as `unexpected status 401 from https://ingest.otherlode.dev/v1/otherlode/deltas: unauthorized` means that the ingest key or the collector's token is missing or wrong. [Troubleshooting](troubleshooting#nothing-reaches-otherlode-or-the-collector) goes through the other causes.
 
 ## Turn the agent off
 

@@ -5,8 +5,12 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
+import java.nio.ByteBuffer
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Flow
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
@@ -35,14 +39,15 @@ internal class JdkHttpTransport(
             }
         }
         val response = sendWithin(request.build(), timeout)
-        return HttpReply(response.statusCode(), response.headers().map().flatMap { (name, values) -> values.map { name to it } })
+        val replyHeaders = response.headers().map().flatMap { (name, values) -> values.map { name to it } }
+        return HttpReply(response.statusCode(), replyHeaders, response.body())
     }
 
     private fun sendWithin(
         request: HttpRequest,
         timeout: Duration,
-    ): HttpResponse<Void> {
-        val future = client.sendAsync(request, HttpResponse.BodyHandlers.discarding())
+    ): HttpResponse<ByteArray> {
+        val future = client.sendAsync(request, { StartOfBody() })
         try {
             return future.get(timeout.toNanos(), TimeUnit.NANOSECONDS)
         } catch (e: TimeoutException) {
@@ -54,5 +59,30 @@ internal class JdkHttpTransport(
             future.cancel(true)
             throw e
         }
+    }
+}
+
+private class StartOfBody : HttpResponse.BodySubscriber<ByteArray> {
+    private val result = CompletableFuture<ByteArray>()
+    private val start = CappedOutput(MAX_REPLY_BODY_BYTES)
+
+    override fun getBody(): CompletionStage<ByteArray> = result
+
+    override fun onSubscribe(subscription: Flow.Subscription) = subscription.request(Long.MAX_VALUE)
+
+    override fun onNext(buffers: List<ByteBuffer>) {
+        for (buffer in buffers) {
+            val bytes = ByteArray(minOf(buffer.remaining(), MAX_REPLY_BODY_BYTES))
+            buffer.get(bytes)
+            start.write(bytes)
+        }
+    }
+
+    override fun onError(throwable: Throwable) {
+        result.completeExceptionally(throwable)
+    }
+
+    override fun onComplete() {
+        result.complete(start.toByteArray())
     }
 }

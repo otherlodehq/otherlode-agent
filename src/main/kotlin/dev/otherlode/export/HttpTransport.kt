@@ -1,5 +1,6 @@
 package dev.otherlode.export
 
+import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.time.Duration
 
@@ -17,16 +18,72 @@ interface HttpTransport {
     ): HttpReply
 }
 
-/** The status and headers of a response. A header name matches in any letter case. */
+/** The status, headers and start of the [body] of a response. A header name matches in any letter case. */
 class HttpReply(
     val status: Int,
     private val headers: List<Pair<String, String>>,
+    val body: ByteArray = ByteArray(0),
 ) {
     /** The first value of [name], or null when the response has none. */
     fun header(name: String): String? = headers.firstOrNull { it.first.equals(name, ignoreCase = true) }?.second
 
+    internal fun withBody(body: ByteArray): HttpReply = HttpReply(status, headers, body)
+
     /** Every value of [name], in the order they arrived. */
     fun headers(name: String): List<String> = headers.filter { it.first.equals(name, ignoreCase = true) }.map { it.second }
+}
+
+internal const val MAX_REPLY_BODY_BYTES = 4 * 1024
+
+internal class CappedOutput(
+    private val limit: Int,
+) : ByteArrayOutputStream() {
+    override fun write(byte: Int) {
+        if (size() < limit) super.write(byte)
+    }
+
+    override fun write(
+        bytes: ByteArray,
+        offset: Int,
+        length: Int,
+    ) {
+        super.write(bytes, offset, minOf(length, limit - size()))
+    }
+}
+
+internal fun HttpReply.refusalReason(secret: String?): String? {
+    val text = body.toString(Charsets.UTF_8)
+    val reason =
+        when (header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()) {
+            "application/json" -> jsonError(text)
+            "text/plain" -> text.trim().lineSequence().first()
+            else -> null
+        }
+    return reason
+        ?.trim()
+        ?.let { if (secret.isNullOrEmpty()) it else it.replace(secret, "<token>") }
+        ?.take(MAX_REASON_CHARS)
+        ?.map { if (it in ' '..'~') it else '?' }
+        ?.joinToString("")
+        ?.ifEmpty { null }
+}
+
+private const val MAX_REASON_CHARS = 200
+private val JSON_ERROR_START = Regex("\"error\"\\s*:\\s*\"")
+
+private fun jsonError(json: String): String? {
+    var at = (JSON_ERROR_START.find(json) ?: return null).range.last + 1
+    val value = StringBuilder()
+    while (at < json.length && json[at] != '"') {
+        if (json[at] != '\\') {
+            value.append(json[at++])
+            continue
+        }
+        val code = if (json.startsWith("\\u", at)) json.drop(at + 2).take(4).toIntOrNull(16) else null
+        value.append(code?.toChar() ?: json.getOrElse(at + 1) { ' ' })
+        at += if (code == null) 2 else 6
+    }
+    return value.toString()
 }
 
 internal class HeaderRefusedException(
