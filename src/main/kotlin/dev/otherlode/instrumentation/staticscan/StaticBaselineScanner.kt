@@ -4,7 +4,10 @@ import dev.otherlode.agentLogger
 import dev.otherlode.dependencies.ClasspathVisitor
 import dev.otherlode.dependencies.ClasspathWalker
 import dev.otherlode.dependencies.JarClassifier
+import dev.otherlode.dependencies.NestedJar
+import dev.otherlode.dependencies.NestedJarReader
 import dev.otherlode.dependencies.bootLibPrefixes
+import dev.otherlode.dependencies.nestedJarNames
 import dev.otherlode.export.BodyKind
 import dev.otherlode.export.DeclaredClass
 import dev.otherlode.export.DeclaredMethod
@@ -21,17 +24,19 @@ import dev.otherlode.instrumentation.branch.ScalaReleases
 import net.bytebuddy.description.type.TypeDescription
 import net.bytebuddy.dynamic.ClassFileLocator
 import net.bytebuddy.pool.TypePool
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.lang.System.Logger.Level
+import java.util.jar.Attributes
 import java.util.jar.JarFile
 import java.util.jar.Manifest
-import java.util.zip.ZipEntry
 
 /**
  * What one static baseline scan found. [ownClassNames] is every class name whose kept copy is in a
  * directory root or under `BOOT-INF/classes`/`WEB-INF/classes`, in scope or not: the adopter's own
- * code. [flatJarClassNames] is every class name whose kept copy is at the root of a jar. Both only
+ * code. [flatJarClassNames] is every class name whose kept copy is at the root of a jar, a nested one included. Both only
  * filter the scan's references and are never sent. [externalClasses] maps the referenced names the
  * scan kept to their dependency, or to absent. [unprobedReferencesRecorded] is true when each unprobed
  * class carries its references.
@@ -145,8 +150,9 @@ class StaticBaselineScanner(
      * Scans [classpathRoots] plus every jar and directory they reach through a manifest
      * `Class-Path` attribute, as [ClasspathWalker] reads them. It keeps only the copy of a class name
      * the JVM loads, which is the first one in its search order; a later copy lands in no list of
-     * the result. The flat roots come first, in classpath order, and the nested
-     * `BOOT-INF/classes/` and `WEB-INF/classes/` folders of jars after all of them.
+     * the result. The flat roots come first, in classpath order. After all of them come the nested
+     * `BOOT-INF/classes/` and `WEB-INF/classes/` folders of jars, and the library jars of a Spring Boot
+     * application that hold a class in scope.
      *
      * It leaves out, with a WARNING, a file it cannot open as a jar. It does the same for a jar the JDK
      * drops: one whose manifest cannot be read when its raw manifest names a `Class-Path` or says
@@ -184,6 +190,7 @@ class StaticBaselineScanner(
     ): SearchPath {
         val flat = mutableListOf<ClassSource>()
         val nested = mutableListOf<ClassSource>()
+        val classifier = JarClassifier(includePackages, excludePackages)
         val visitor =
             object : ClasspathVisitor {
                 override fun jar(
@@ -237,7 +244,18 @@ class StaticBaselineScanner(
                     application: File,
                     jar: File,
                     jarFile: JarFile,
-                ) = Unit
+                ) {
+                    val names =
+                        jarFile
+                            .entries()
+                            .asSequence()
+                            .filterNot { it.isDirectory }
+                            .map { it.name }
+                    if (!holdsClassInScope(names)) return
+                    val opened = JarFile(jar)
+                    jarFiles += opened
+                    nested += librarySource(jar, OpenJar(opened))
+                }
 
                 override fun unreadable(
                     location: String,
@@ -253,9 +271,29 @@ class StaticBaselineScanner(
                     val opened = JarFile(jar)
                     jarFiles += opened
                     for (source in jarSources(jar, opened, manifestReadable)) (if (source.nested) nested else flat) += source
+                    if (!manifestReadable) return
+                    val manifest = opened.manifest
+                    if (classifier.isBootApplication(manifest)) addNestedJars(jar, opened, manifest.mainAttributes)
+                }
+
+                private fun addNestedJars(
+                    jar: File,
+                    opened: JarFile,
+                    attributes: Attributes,
+                ) {
+                    for (entryName in nestedJarNames(opened, attributes)) {
+                        try {
+                            val library = NestedJarReader.open(opened, opened.getJarEntry(entryName) ?: continue)
+                            if (holdsClassInScope(library.entryNames.asSequence())) {
+                                nested += librarySource(File("$jar!/$entryName"), OpenNestedJar(library))
+                            }
+                        } catch (e: Exception) {
+                            unreadable("$jar!/$entryName", e)
+                        }
+                    }
                 }
             }
-        ClasspathWalker(JarClassifier(includePackages, excludePackages)).walk(roots.map { it.path }, visitor)
+        ClasspathWalker(classifier).walk(roots.map { it.path }, visitor)
         return SearchPath(flat, nested)
     }
 
@@ -279,15 +317,10 @@ class StaticBaselineScanner(
         jarFile: JarFile,
         manifestReadable: Boolean,
     ): List<ClassSource> {
-        val flatNames = LinkedHashSet<String>()
+        val entries = OpenJar(jarFile)
         val nestedNames = NESTED_CLASSES_PREFIXES.associateWith { LinkedHashSet<String>() }
-        val versionedNames = LinkedHashSet<String>()
-        val versions = sortedSetOf<Int>(Comparator.reverseOrder())
-        val runtimeFeature = JarFile.runtimeVersion().feature()
-        val readsVersions = runtimeFeature > MIN_VERSIONED_RELEASE && jarFile.isMultiRelease
-        for (entry in jarFile.entries()) {
-            if (entry.isDirectory) continue
-            val name = entry.name
+        val rootEntries = mutableListOf<String>()
+        for (name in entries.names) {
             val nestedPrefix = NESTED_CLASSES_PREFIXES.firstOrNull { name.startsWith(it) }
             when {
                 nestedPrefix != null -> {
@@ -297,31 +330,23 @@ class StaticBaselineScanner(
 
                 NESTED_JAR_PREFIXES.any { name.startsWith(it) } -> {}
 
-                isClassEntry(name) -> {
-                    flatNames += dottedName(name)
-                }
-
-                readsVersions -> {
-                    val versioned = versionedClassEntry(name)
-                    if (versioned != null && versioned.version in MIN_VERSIONED_RELEASE..runtimeFeature) {
-                        versionedNames += dottedName(versioned.classPath)
-                        versions += versioned.version
-                    }
+                else -> {
+                    rootEntries += name
                 }
             }
         }
-        val rootNames = LinkedHashSet(flatNames).apply { addAll(versionedNames) }
-        val declared = if (manifestReadable) rootNames else rootNames.filterTo(LinkedHashSet()) { '.' !in it }
+        val classes = rootClasses(entries, rootEntries)
+        val declared = if (manifestReadable) classes.names else classes.names.filterTo(LinkedHashSet()) { '.' !in it }
         val sources = mutableListOf<ClassSource>()
         sources +=
             classSource(
                 root,
                 ownCode = false,
                 nested = false,
-                ownLocator = JarClassFileLocator(jarFile, "", versions.toList()),
-                resources = jarResources(jarFile, "", versions.toList()),
+                ownLocator = JarClassFileLocator(entries, "", classes.versions),
+                resources = jarResources(entries, "", classes.versions),
                 classNames = declared,
-                unreadNames = rootNames - declared,
+                unreadNames = classes.names - declared,
             )
         for ((prefix, names) in nestedNames) {
             if (names.isEmpty() || !manifestReadable) continue
@@ -330,14 +355,64 @@ class StaticBaselineScanner(
                     root,
                     ownCode = true,
                     nested = true,
-                    ownLocator = JarClassFileLocator(jarFile, prefix, emptyList()),
-                    resources = jarResources(jarFile, prefix, emptyList()),
+                    ownLocator = JarClassFileLocator(entries, prefix, emptyList()),
+                    resources = jarResources(entries, prefix, emptyList()),
                     classNames = names,
                     unreadNames = emptySet(),
                 )
         }
         return sources
     }
+
+    private fun librarySource(
+        origin: File,
+        entries: ClassEntries,
+    ): ClassSource {
+        val classes = rootClasses(entries, entries.names)
+        return classSource(
+            origin,
+            ownCode = false,
+            nested = true,
+            ownLocator = JarClassFileLocator(entries, "", classes.versions),
+            resources = jarResources(entries, "", classes.versions),
+            classNames = classes.names,
+            unreadNames = emptySet(),
+        )
+    }
+
+    private class RootClasses(
+        val names: Set<String>,
+        val versions: List<Int>,
+    )
+
+    private fun rootClasses(
+        entries: ClassEntries,
+        names: Collection<String>,
+    ): RootClasses {
+        val flatNames = LinkedHashSet<String>()
+        val versionedNames = LinkedHashSet<String>()
+        val versions = sortedSetOf<Int>(Comparator.reverseOrder())
+        val runtimeFeature = JarFile.runtimeVersion().feature()
+        val readsVersions = runtimeFeature > MIN_VERSIONED_RELEASE && entries.multiRelease
+        for (name in names) {
+            if (isClassEntry(name)) {
+                flatNames += dottedName(name)
+            } else if (readsVersions) {
+                val versioned = versionedClassEntry(name)
+                if (versioned != null && versioned.version in MIN_VERSIONED_RELEASE..runtimeFeature) {
+                    versionedNames += dottedName(versioned.classPath)
+                    versions += versioned.version
+                }
+            }
+        }
+        return RootClasses(flatNames + versionedNames, versions.toList())
+    }
+
+    private fun holdsClassInScope(entryNames: Sequence<String>): Boolean =
+        entryNames.any { name ->
+            val path = if (isClassEntry(name)) name else versionedClassPath(name)
+            path != null && looksInScope(dottedName(path))
+        }
 
     private fun classSource(
         origin: File,
@@ -367,14 +442,12 @@ class StaticBaselineScanner(
         }
 
     private fun jarResources(
-        jarFile: JarFile,
+        entries: ClassEntries,
         prefix: String,
         versions: List<Int>,
     ): (String) -> ByteArray? =
         { path ->
-            jarFile.entryFor(prefix, path, versions)?.let { entry ->
-                jarFile.getInputStream(entry).use { it.readNBytes(ScalaReleases.HEADER_BYTES) }
-            }
+            entries.entryFor(prefix, path, versions)?.use { it.readNBytes(ScalaReleases.HEADER_BYTES) }
         }
 
     private fun candidateClassNamesInFolder(
@@ -552,7 +625,7 @@ class StaticBaselineScanner(
 
     private companion object {
         val NESTED_CLASSES_PREFIXES = listOf("BOOT-INF/classes/", "WEB-INF/classes/")
-        val NESTED_JAR_PREFIXES = listOf("BOOT-INF/lib/", "WEB-INF/lib/")
+        val NESTED_JAR_PREFIXES = listOf("BOOT-INF/lib/", "WEB-INF/lib/", "WEB-INF/lib-provided/")
 
         const val MIN_VERSIONED_RELEASE = 8
 
@@ -594,33 +667,68 @@ internal fun versionedClassEntry(path: String): VersionedClassEntry? {
 
 private val VERSIONED_ENTRY = Regex("^META-INF/versions/([0-9]+)/(.+)$")
 
-private fun JarFile.entryFor(
+private interface ClassEntries {
+    val names: List<String>
+    val multiRelease: Boolean
+
+    fun open(entryName: String): InputStream?
+}
+
+private class OpenJar(
+    private val jarFile: JarFile,
+) : ClassEntries {
+    override val names: List<String> by lazy {
+        jarFile
+            .entries()
+            .asSequence()
+            .filterNot { it.isDirectory }
+            .map { it.name }
+            .toList()
+    }
+    override val multiRelease: Boolean get() = jarFile.isMultiRelease
+
+    override fun open(entryName: String): InputStream? = jarFile.getEntry(entryName)?.let(jarFile::getInputStream)
+}
+
+private class OpenNestedJar(
+    private val jar: NestedJar,
+) : ClassEntries {
+    override val names: List<String> get() = jar.entryNames.toList()
+    override val multiRelease: Boolean =
+        jar.contents.manifest
+            ?.mainAttributes
+            ?.getValue("Multi-Release")
+            .toBoolean()
+
+    override fun open(entryName: String): InputStream? = jar.bytes(entryName)?.let(::ByteArrayInputStream)
+}
+
+private fun ClassEntries.entryFor(
     prefix: String,
     path: String,
     versions: List<Int>,
-): ZipEntry? {
+): InputStream? {
     if (!path.startsWith("META-INF/")) {
         for (version in versions) {
-            getEntry("${prefix}META-INF/versions/$version/$path")?.let { return it }
+            open("${prefix}META-INF/versions/$version/$path")?.let { return it }
         }
     }
-    return getEntry(prefix + path)
+    return open(prefix + path)
 }
 
 private class JarClassFileLocator(
-    private val jarFile: JarFile,
+    private val entries: ClassEntries,
     private val prefix: String,
     private val versions: List<Int>,
 ) : ClassFileLocator {
     override fun locate(typeName: String): ClassFileLocator.Resolution {
-        val entry =
-            jarFile.entryFor(prefix, typeName.replace('.', '/') + ".class", versions)
+        val stream =
+            entries.entryFor(prefix, typeName.replace('.', '/') + ".class", versions)
                 ?: return ClassFileLocator.Resolution.Illegal(typeName)
-        val bytes = jarFile.getInputStream(entry).use { it.readBytes() }
-        return ClassFileLocator.Resolution.Explicit(bytes)
+        return ClassFileLocator.Resolution.Explicit(stream.use { it.readBytes() })
     }
 
     override fun close() {
-        // The caller owns jarFile and may share it across locators.
+        // The caller owns the jar and may share it across locators.
     }
 }

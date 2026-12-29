@@ -214,6 +214,7 @@ The exception's message is `otherlode: sending to <exportUrl>/v1/otherlode/<delt
 - **You set no `exportUrl`.** The agent then sends to `http://localhost:4319`, which reaches nothing in a container with no collector in it.
 - **The address isn't reachable.** Run `curl` against the same URL from the same host or pod.
 - **The host needs a proxy to reach the internet.** Set the JVM's `-Dhttps.proxyHost` and `-Dhttps.proxyPort`, or [add a collector](/docs/collector/add).
+- **The JVM doesn't trust the certificate.** The message has `javax.net.ssl.SSLHandshakeException` and `PKIX path building failed`. A proxy that opens TLS connections, or a collector behind a certificate authority of your own, is the usual cause. Import that authority's certificate into a truststore, and set it with `-Djavax.net.ssl.trustStore`. The agent uses the JVM's own truststore.
 - **The receiver accepts the connection and never answers.** The agent gives up on a request after 10 seconds.
 
 ### Otherlode or the collector answers with a status
@@ -224,6 +225,7 @@ The exception's message is `otherlode: unexpected status <code> from <exportUrl>
 |---|---|
 | `401` with `unauthorized` | The token is missing or wrong. Set `OTHERLODE_AUTH_TOKEN` to an ingest key, or to the collector's token if you send through one, and restart the JVM |
 | `403` with `this route needs an ingest key` | The token is a read key. Create an [ingest key](/docs/server/connect#create-an-ingest-key) |
+| `403` with `this route needs a read key` | `exportUrl` has a path that leads to Otherlode's API, such as `/api`. Set it to `https://ingest.otherlode.dev` with no path |
 | `403` with `redaction_required` | Your organisation accepts only redacted payloads. Send through a [collector that redacts](/docs/server/require-redaction) |
 | `401` or `403` with no reason | If you send through a collector, Otherlode refused the collector and your token is right. Look for `sink refused` in the [collector's log](/docs/collector/troubleshooting). If that isn't there, a proxy in between answered |
 | `404` | The URL reaches something else. For Otherlode, set `exportUrl` to `https://ingest.otherlode.dev` with no path. For a collector, drop any path that it doesn't expect. A proxy in between has to forward everything under `/v1/otherlode/` |
@@ -476,7 +478,7 @@ Your compiler is probably newer than the agent. The code is counted, but Otherlo
 otherlode: com.acme.shop.web.OrderController registered dynamically but was not in the static baseline computed at startup for this process; the static scan cannot see classes a server or plugin loader finds at run time, such as a deployed WAR, so this deployment may have such a blind spot
 ```
 
-The class loaded from somewhere that the scan can't read, such as a WAR that Tomcat deployed, a plugin folder or a nested jar. The class itself is counted as usual. But other classes in the same place will never be reported as never loaded, so don't take their absence from that list to mean that they are used. [What the scan covers](classes#what-the-scan-covers) lists the gaps.
+The class loaded from somewhere that the scan can't read, such as a WAR that Tomcat deployed or a plugin folder. The class itself is counted as usual. But other classes in the same place will never be reported as never loaded, so don't take their absence from that list to mean that they are used. [What the scan covers](classes#what-the-scan-covers) lists the gaps.
 
 A line that says `registered dynamically before the static baseline scan finished` means the same.
 

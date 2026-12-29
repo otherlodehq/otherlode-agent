@@ -40,6 +40,52 @@ tasks.test {
 }
 ```
 
+In Maven, add the testkit as a test dependency, let the dependency plugin copy the agent jar, and attach it through Surefire:
+
+```xml
+<dependencies>
+	<dependency>
+		<groupId>dev.otherlode</groupId>
+		<artifactId>otherlode-testkit</artifactId>
+		<version>0.1.3</version>
+		<scope>test</scope>
+	</dependency>
+</dependencies>
+
+<build>
+	<plugins>
+		<plugin>
+			<artifactId>maven-dependency-plugin</artifactId>
+			<executions>
+				<execution>
+					<phase>generate-test-resources</phase>
+					<goals><goal>copy</goal></goals>
+					<configuration>
+						<artifactItems>
+							<artifactItem>
+								<groupId>dev.otherlode</groupId>
+								<artifactId>otherlode-agent</artifactId>
+								<version>0.1.3</version>
+								<destFileName>otherlode-agent.jar</destFileName>
+							</artifactItem>
+						</artifactItems>
+						<outputDirectory>${project.build.directory}/otherlode</outputDirectory>
+					</configuration>
+				</execution>
+			</executions>
+		</plugin>
+		<plugin>
+			<artifactId>maven-surefire-plugin</artifactId>
+			<configuration>
+				<argLine>-javaagent:${project.build.directory}/otherlode/otherlode-agent.jar=includePackages=com.acme,flushIntervalSeconds=1,exportUrl=http://localhost:4319</argLine>
+			</configuration>
+		</plugin>
+	</plugins>
+</build>
+```
+
+If another plugin also sets `argLine`, as JaCoCo's `prepare-agent` does, put `@{argLine}` at the start of the value so that both survive.
+
 - `includePackages` selects your code, and the agent sends nothing without it. See [configuration options](configuration).
 - `flushIntervalSeconds=1` makes the agent report every second. The default is 60 seconds, which is longer than the extension waits for its first report.
 - `exportUrl` is where the collector listens. The extension's collector uses port 4319.
@@ -75,14 +121,14 @@ In Java, use `@ExtendWith(OtherlodeExtension.class)`.
 
 The extension starts one collector for the whole test JVM and shares it between test classes. Code that can't take a parameter gets the same collector from `OtherlodeExtension.collector()`.
 
-Before the first test class runs, the extension waits up to 15 seconds for a report from the agent. If none arrives, the test fails with a message that gives the `-javaagent` flag to add. You can change two things with `systemProperty` on the test task:
+Before the first test class runs, the extension waits up to 15 seconds for a report from the agent. If none arrives, the test fails with a message that gives the `-javaagent` flag to add. You can change two things with `systemProperty` on Gradle's test task, or `<systemPropertyVariables>` in Surefire's `<configuration>`:
 
 | Property | Default | Effect |
 |---|---|---|
 | `otherlode.testkit.port` | `4319` | The port the collector binds. Change the agent's `exportUrl` with it. |
 | `otherlode.testkit.startup.timeout.seconds` | `15` | How many seconds to wait for the first report. |
 
-If the port is taken, the test fails with a message that names the first property.
+If the port is taken, the test fails with a message that names the first property. Test JVMs that run at the same time on one machine each need a port of their own. That happens with Gradle's `maxParallelForks` or Surefire's `forkCount` above 1, when Gradle runs several modules' tests in parallel, or with a collector already on 4319. In Surefire, `${surefire.forkNumber}` numbers the forks, so a port and an `exportUrl` that end in `1431${surefire.forkNumber}` differ for each.
 
 ## Write assertions: wait, then ask
 

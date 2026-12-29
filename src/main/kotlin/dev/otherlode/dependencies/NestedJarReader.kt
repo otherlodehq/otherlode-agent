@@ -19,6 +19,14 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
+internal class NestedJar(
+    val contents: JarContents,
+    val entryNames: Set<String>,
+    private val read: (String) -> ByteArray?,
+) {
+    fun bytes(entryName: String): ByteArray? = read(entryName)
+}
+
 internal object NestedJarReader {
     private const val END_SIGNATURE = 0x06054b50
     private const val END_SIZE = 22
@@ -41,8 +49,24 @@ internal object NestedJarReader {
         entry: JarEntry,
     ): JarContents {
         if (entry.method != ZipEntry.STORED) return ZipInputStream(outer.getInputStream(entry)).use(JarContents::of)
-        val source = Source(outer, entry)
-        return source.contents()
+        return Source(outer, entry).open().contents
+    }
+
+    // outer has to stay open for as long as the result is read.
+    fun open(
+        outer: JarFile,
+        entry: JarEntry,
+    ): NestedJar {
+        if (entry.method == ZipEntry.STORED) return Source(outer, entry).open()
+        val files = LinkedHashMap<String, ByteArray>()
+        val jar = outer.getInputStream(entry).use { it.readBytes() }
+        ZipInputStream(ByteArrayInputStream(jar)).use { stream ->
+            while (true) {
+                val inner = stream.nextEntry ?: break
+                if (!inner.isDirectory) files[inner.name] = stream.readBytes()
+            }
+        }
+        return NestedJar(ZipInputStream(ByteArrayInputStream(jar)).use(JarContents::of), files.keys, files::get)
     }
 
     private class Zip64End(
@@ -72,7 +96,8 @@ internal object NestedJarReader {
             position: Long,
             length: Int,
         ): ByteArray {
-            if (position < 0 || length < 0 ||
+            if (position < 0 ||
+                length < 0 ||
                 position + length > size
             ) {
                 fail("a read of $length bytes at $position runs past the $size-byte entry")
@@ -107,7 +132,7 @@ internal object NestedJarReader {
             }
         }
 
-        fun contents(): JarContents {
+        fun open(): NestedJar {
             if (size < END_SIZE) fail("holds no zip entries")
             val tailLength = minOf(size, (END_SIZE + MAX_COMMENT).toLong()).toInt()
             val tailStart = size - tailLength
@@ -136,7 +161,9 @@ internal object NestedJarReader {
             if (start + centralOffset + centralSize > size) fail("the central directory runs past the entry")
             val central = le(read(start + centralOffset, centralSize.toInt()))
             val entries = parseCentral(central, total)
-            return assemble(entries, start)
+            val byName = LinkedHashMap<String, CentralEntry>()
+            for (e in entries) if (!e.name.endsWith("/")) byName[e.name] = e
+            return NestedJar(assemble(entries, start), byName.keys) { name -> byName[name]?.let { data(it, start) } }
         }
 
         private fun le(bytes: ByteArray): ByteBuffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)

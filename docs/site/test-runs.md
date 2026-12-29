@@ -50,6 +50,8 @@ Pass the same argument to the test JVM through Surefire's `argLine`:
 </plugin>
 ```
 
+In a project with several modules, put this in the parent POM and write `serviceInstanceId=${project.artifactId}-unit-tests`, so that each module's tests keep an instance of their own.
+
 If another plugin also sets `argLine`, as JaCoCo's `prepare-agent` does, put `@{argLine}` at the start of the value so that both survive.
 
 ## Expect a longer shutdown
