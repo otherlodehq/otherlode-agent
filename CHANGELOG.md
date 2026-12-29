@@ -11,7 +11,7 @@ the section that the release tooling reads.
 
 ### Changed
 
-- **A send that gets no answer names the address.** The message was the JVM's own, such as `java.net.ConnectException`, which didn't say where the agent had sent to.
+- **A send that fails without a status names the address.** The message was the JVM's own, such as `java.net.ConnectException`, which didn't say where the agent had sent to.
 
 ### Fixed
 

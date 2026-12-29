@@ -408,7 +408,7 @@ open class HttpExporterTest {
         assertFalse(thrown.refused)
         assertNull(thrown.statusCode)
         assertIs<ConnectException>(thrown.cause)
-        assertEquals("otherlode: no answer from http://localhost:$closed/v1/otherlode/deltas, java.net.ConnectException", thrown.message)
+        assertEquals("otherlode: sending to http://localhost:$closed/v1/otherlode/deltas failed, java.net.ConnectException", thrown.message)
     }
 
     @Test

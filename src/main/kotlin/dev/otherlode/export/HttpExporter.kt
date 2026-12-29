@@ -82,7 +82,7 @@ class HttpExporter(
                         when (e) {
                             is ProtocolException -> printableFailure(uri, e)
                             is InterruptedException -> e
-                            else -> ExportFailedException("otherlode: no answer from $uri, ${e.javaClass.name}", cause = e)
+                            else -> ExportFailedException("otherlode: sending to $uri failed, ${e.javaClass.name}", cause = e)
                         }
                     null
                 }
