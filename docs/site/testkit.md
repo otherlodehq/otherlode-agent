@@ -23,8 +23,8 @@ In Gradle, give the agent a configuration of its own and attach it to the test t
 val otherlodeAgent by configurations.creating { isTransitive = false }
 
 dependencies {
-	testImplementation("dev.otherlode:otherlode-testkit:0.1.3")
-	otherlodeAgent("dev.otherlode:otherlode-agent:0.1.3")
+	testImplementation("dev.otherlode:otherlode-testkit:0.1.4")
+	otherlodeAgent("dev.otherlode:otherlode-agent:0.1.4")
 }
 
 tasks.test {
@@ -47,7 +47,7 @@ In Maven, add the testkit as a test dependency, let the dependency plugin copy t
 	<dependency>
 		<groupId>dev.otherlode</groupId>
 		<artifactId>otherlode-testkit</artifactId>
-		<version>0.1.3</version>
+		<version>0.1.4</version>
 		<scope>test</scope>
 	</dependency>
 </dependencies>
@@ -65,7 +65,7 @@ In Maven, add the testkit as a test dependency, let the dependency plugin copy t
 							<artifactItem>
 								<groupId>dev.otherlode</groupId>
 								<artifactId>otherlode-agent</artifactId>
-								<version>0.1.3</version>
+								<version>0.1.4</version>
 								<destFileName>otherlode-agent.jar</destFileName>
 							</artifactItem>
 						</artifactItems>
@@ -224,7 +224,7 @@ The extension's collector accepts only one agent. If your test launches a second
 OtherlodeTestCollector.start().use { collector ->
 	val child = ProcessBuilder(
 		"java",
-		"-javaagent:/path/to/otherlode-agent-0.1.3.jar=" +
+		"-javaagent:/path/to/otherlode-agent-0.1.4.jar=" +
 			"includePackages=com.acme,flushIntervalSeconds=1,exportUrl=${collector.exportUrl}",
 		"-jar", "app.jar",
 	).inheritIO().start()
