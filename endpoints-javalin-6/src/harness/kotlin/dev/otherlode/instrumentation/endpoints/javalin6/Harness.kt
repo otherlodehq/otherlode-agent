@@ -1,6 +1,7 @@
 package dev.otherlode.instrumentation.endpoints.javalin6
 
 import dev.otherlode.instrumentation.endpoints.EndpointInstrumentation
+import dev.otherlode.instrumentation.endpoints.api.EndpointModule
 import dev.otherlode.instrumentation.endpoints.javalin7.Javalin7Module
 import dev.otherlode.registry.EndpointRegistry
 import net.bytebuddy.agent.ByteBuddyAgent
@@ -13,13 +14,14 @@ import kotlin.test.assertTrue
 
 fun <T> withModules(
     expectNoneDisabled: Boolean = true,
+    otherModules: List<EndpointModule> = emptyList(),
     block: (EndpointRegistry) -> T,
 ): T {
     // Each test gets a fresh client, so no request reuses a pooled connection that an earlier server on the same port closed.
     client = newClient()
     val instrumentation = ByteBuddyAgent.install()
     val registry = EndpointRegistry()
-    val endpointInstrumentation = EndpointInstrumentation(registry, listOf(Javalin6Module(), Javalin7Module()))
+    val endpointInstrumentation = EndpointInstrumentation(registry, listOf(Javalin6Module(), Javalin7Module()) + otherModules)
     val transformer = endpointInstrumentation.install(instrumentation)
     try {
         val result = block(registry)

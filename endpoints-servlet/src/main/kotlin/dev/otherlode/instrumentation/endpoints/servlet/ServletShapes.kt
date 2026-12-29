@@ -24,6 +24,7 @@ internal val OWNED_SERVLETS: Map<String, String?> =
         "io.ktor.server.servlet.ServletApplicationEngine" to KTOR_COVERED,
         "io.ktor.server.servlet.jakarta.ServletApplicationEngine" to KTOR_COVERED,
         "io.javalin.http.servlet.JavalinServlet" to JAVALIN_COVERED,
+        "io.javalin.jetty.JavalinJettyServlet" to JAVALIN_COVERED,
     )
 
 private val JETTY_EE = listOf("ee8", "ee9", "ee10", "ee11")

@@ -78,7 +78,12 @@ class HttpExporter(
                 } catch (e: HeaderRefusedException) {
                     throw ExportFailedException(e.message.orEmpty())
                 } catch (e: Exception) {
-                    lastError = if (e is ProtocolException) printableFailure(uri, e) else e
+                    lastError =
+                        when (e) {
+                            is ProtocolException -> printableFailure(uri, e)
+                            is InterruptedException -> e
+                            else -> ExportFailedException("otherlode: no answer from $uri, ${e.javaClass.name}", cause = e)
+                        }
                     null
                 }
             if (status != null) {
@@ -90,7 +95,12 @@ class HttpExporter(
                     throw ExportFailedException("otherlode: $uri answered $status, not 202, so the payload counts as not stored", status)
                 }
                 if (!isRetryable(status)) {
-                    throw ExportFailedException("otherlode: unexpected status $status from $uri$reason", status, refused = status in 400..499)
+                    throw ExportFailedException(
+                        "otherlode: unexpected status $status from $uri$reason",
+                        status,
+                        refused =
+                            status in 400..499,
+                    )
                 }
                 lastError = ExportFailedException("otherlode: unexpected status $status from $uri$reason", status)
                 if (retryAfter != null && retryAfter > maxRetryAfter) break
@@ -165,9 +175,11 @@ class HttpExporter(
 /**
  * A failed send. [statusCode] is null when the failure was not an HTTP response. [refused] is true
  * when the receiver answered with a 4xx that is not retried, and false for every other failure.
+ * [cause] is the transport's own failure when no answer came.
  */
 class ExportFailedException(
     message: String,
     val statusCode: Int? = null,
     val refused: Boolean = false,
-) : RuntimeException(message)
+    cause: Throwable? = null,
+) : RuntimeException(message, cause)

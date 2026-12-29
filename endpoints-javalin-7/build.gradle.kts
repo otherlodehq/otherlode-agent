@@ -25,6 +25,7 @@ dependencies {
     compileOnly("io.javalin:javalin:7.0.0")
 
     testImplementation(project(":"))
+    testImplementation(project(":endpoints-servlet"))
     testImplementation(project(":endpoints-javalin-6"))
     testImplementation(kotlin("test"))
     testImplementation("net.bytebuddy:byte-buddy-agent:$byteBuddyVersion")
@@ -58,6 +59,7 @@ testing {
                 implementation(project())
                 implementation(project(":"))
                 implementation(project(":endpoints-api"))
+                implementation(project(":endpoints-servlet"))
                 implementation(project(":endpoints-javalin-6"))
                 implementation("org.jetbrains.kotlin:kotlin-test-junit5:$kotlinVersion")
                 implementation("net.bytebuddy:byte-buddy-agent:$byteBuddyVersion")
