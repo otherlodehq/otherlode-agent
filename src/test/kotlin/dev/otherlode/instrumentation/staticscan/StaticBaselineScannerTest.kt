@@ -318,8 +318,8 @@ class StaticBaselineScannerTest {
             )
         val jar =
             bootJar(
-                "BOOT-INF/lib/module-1.0.jar" to module,
                 "BOOT-INF/classes/com/example/target/SampleTarget.class" to sampleTargetBytes,
+                "BOOT-INF/lib/module-1.0.jar" to module,
             )
 
         val result = StaticBaselineScanner(listOf("com.example")).scan(listOf(jar))

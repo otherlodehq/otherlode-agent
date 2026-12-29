@@ -52,7 +52,7 @@ internal object NestedJarReader {
         return Source(outer, entry).open().contents
     }
 
-    /** Opens [entry] for reading its own entries. [outer] has to stay open for as long as the result is read. */
+    // outer has to stay open for as long as the result is read.
     fun open(
         outer: JarFile,
         entry: JarEntry,
