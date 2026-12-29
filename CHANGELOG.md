@@ -9,6 +9,15 @@ the section that the release tooling reads.
 
 ## [Unreleased]
 
+### Changed
+
+- **A send that fails without a status names the address.** The message was the JVM's own, such as `java.net.ConnectException`, which didn't say where the agent had sent to.
+
+### Fixed
+
+- **Javalin's own servlet is no longer listed as an endpoint.** With Javalin 6.1 or later and Javalin 7, each call counted twice: at its route and at `* /*`.
+- **The warnings about `sun.misc.Unsafe` on JDK 24 and later are gone.** The JVM printed four lines that named the agent.
+
 ## [0.1.3] - 2026-12-29
 
 ### Added

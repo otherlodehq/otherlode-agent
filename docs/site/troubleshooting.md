@@ -209,7 +209,7 @@ A service that has only just started appears in Otherlode before its counts are 
 
 ### The connection fails
 
-The exception is a `java.net.ConnectException`, a `java.net.UnknownHostException` or a timeout. It can take several seconds to appear, because the agent tries up to 5 times first.
+The exception's message is `otherlode: sending to <exportUrl>/v1/otherlode/<deltas|manifest|static-baseline|class-listing> failed`, and then the kind of failure, such as `java.net.ConnectException`, `java.net.UnknownHostException` or a timeout. It can take several seconds to appear, because the agent tries up to 5 times first.
 
 - **You set no `exportUrl`.** The agent then sends to `http://localhost:4319`, which reaches nothing in a container with no collector in it.
 - **The address isn't reachable.** Run `curl` against the same URL from the same host or pod.

@@ -1,6 +1,7 @@
 package dev.otherlode.instrumentation.endpoints.javalin7
 
 import dev.otherlode.export.EndpointDiscoverySource
+import dev.otherlode.instrumentation.endpoints.servlet.ServletModule
 import dev.otherlode.registry.EndpointRegistry
 import io.javalin.apibuilder.ApiBuilder
 import io.javalin.http.UnauthorizedResponse
@@ -278,6 +279,17 @@ class Javalin7ModuleTest {
                 send(port, "GET", "/hello")
 
                 assertEquals(setOf("javalin-7"), registry.endpoints().map { it.framework }.toSet())
+                assertEquals(mapOf("GET /hello" to 1L), hits(registry))
+            }
+        }
+    }
+
+    @Test
+    fun `a call is counted at its route alone when the servlet module runs too`() {
+        withModules(otherModules = listOf(ServletModule())) { registry ->
+            serve(routes = { app -> app.get("/hello") { ctx -> ctx.result("hello") } }) { port ->
+                assertEquals(200, send(port, "GET", "/hello"))
+                assertEquals(setOf("GET /hello"), identities(registry))
                 assertEquals(mapOf("GET /hello" to 1L), hits(registry))
             }
         }

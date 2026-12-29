@@ -153,11 +153,14 @@ class ServletShapesTest {
         val withoutJavalin6 = hiding("io/javalin/router/ParsedEndpoint.class")
         val withoutKtor2 = hiding("io/ktor/server/routing/Route.class")
         val javalin = "io.javalin.http.servlet.JavalinServlet"
+        val javalinJetty = "io.javalin.jetty.JavalinJettyServlet"
         val ktor = "io.ktor.server.servlet.ServletApplicationEngine"
 
         assertEquals(ServletShape.Left, ServletShapes().of(javalin, loader))
+        assertEquals(ServletShape.Left, ServletShapes().of(javalinJetty, loader))
         assertEquals(ServletShape.Left, ServletShapes().of(ktor, loader))
         assertIs<ServletShape.Counted>(ServletShapes().of(javalin, withoutJavalin6), "Javalin 5 ships the servlet and no module")
+        assertIs<ServletShape.Counted>(ServletShapes().of(javalinJetty, withoutJavalin6), "Javalin 5 ships the servlet and no module")
         assertIs<ServletShape.Counted>(ServletShapes().of(ktor, withoutKtor2), "Ktor 1 ships the servlet and no module")
         assertEquals(ServletShape.Left, ServletShapes().of(javalin, withoutKtor2), "the markers are per framework")
         assertEquals(ServletShape.Left, ServletShapes().of(ktor, withoutJavalin6))

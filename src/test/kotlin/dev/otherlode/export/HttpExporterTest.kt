@@ -3,6 +3,7 @@ package dev.otherlode.export
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Timeout
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.time.Duration
@@ -15,6 +16,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 open class HttpExporterTest {
@@ -383,13 +386,13 @@ open class HttpExporterTest {
         }
         val exporter = HttpExporter(endpoint = "http://localhost:${socket.localPort}", transport = transport(), maxAttempts = 1)
 
-        assertFailsWith<IOException> { exporter.exportDeltaBatch(emptyBatch) }
+        assertIs<IOException>(assertFailsWith<ExportFailedException> { exporter.exportDeltaBatch(emptyBatch) }.cause)
 
         assertEquals(1, connections.get())
     }
 
     @Test
-    fun `a connection failure is not a refusal`() {
+    fun `a connection failure names the address it sent to and is not a refusal`() {
         val closed = ServerSocket(0).use { it.localPort }
         val exporter =
             HttpExporter(
@@ -400,9 +403,12 @@ open class HttpExporterTest {
                 maxBackoff = Duration.ofMillis(1),
             )
 
-        val thrown = assertFailsWith<Exception> { exporter.exportDeltaBatch(emptyBatch) }
+        val thrown = assertFailsWith<ExportFailedException> { exporter.exportDeltaBatch(emptyBatch) }
 
-        assertFalse(thrown is ExportFailedException && thrown.refused)
+        assertFalse(thrown.refused)
+        assertNull(thrown.statusCode)
+        assertIs<ConnectException>(thrown.cause)
+        assertEquals("otherlode: sending to http://localhost:$closed/v1/otherlode/deltas failed, java.net.ConnectException", thrown.message)
     }
 
     @Test

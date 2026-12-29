@@ -1,6 +1,6 @@
 ---
 title: Attach the agent
-description: Get the agent jar, choose the packages it watches, add it to a java command, Gradle, a Spring Boot jar or a container, and confirm that it runs.
+description: Get the agent jar, choose the packages it watches, add it to a java command, Gradle, Maven, a Spring Boot jar or a container, and confirm that it runs.
 order: 10
 ---
 
@@ -88,6 +88,8 @@ If your application runs from the module path (`java -p … -m …`) or in an im
 
 ### Gradle
 
+These examples are for a `build.gradle.kts` file. For a `build.gradle` file, see [Groovy](#groovy).
+
 For a project that uses the `application` plugin, add the flag to `run`:
 
 ```kotlin
@@ -114,7 +116,45 @@ tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
 }
 ```
 
+#### Groovy
+
+In a `build.gradle` file, the same three are:
+
+```groovy
+// The application plugin's run task
+tasks.named('run') {
+	jvmArgs '-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev'
+}
+
+// The start scripts and run
+application {
+	applicationDefaultJvmArgs = ['-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev']
+}
+
+// Spring Boot
+tasks.named('bootRun') {
+	jvmArgs '-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev'
+}
+```
+
 To attach the agent to your tests, see [the testkit](testkit).
+
+### Maven
+
+A Spring Boot project takes the flag on the command line:
+
+```bash
+mvn spring-boot:run -Dspring-boot.run.jvmArguments="-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev"
+```
+
+In any other project, start your main class with the Exec plugin's `exec` goal:
+
+```bash
+mvn compile org.codehaus.mojo:exec-maven-plugin:3.8.0:exec -Dexec.executable=java \
+	-Dexec.args="-javaagent:/opt/otherlode/otherlode-agent-0.1.3.jar=serviceName=shop,includePackages=com.acme.shop,exportUrl=https://ingest.otherlode.dev -cp %classpath com.acme.shop.ShopApplication"
+```
+
+Leave `%classpath` as it is, since the plugin replaces it with your project's classpath. The plugin's `java` goal can't take the flag, because it runs your class inside Maven's own JVM.
 
 ### Spring Boot fat jar
 

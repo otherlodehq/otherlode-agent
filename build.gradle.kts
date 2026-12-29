@@ -276,13 +276,18 @@ val verifyAgentJar by tasks.registering {
                     }
                 }
             }
-            val naming =
+            fun classesNaming(vararg types: String) =
                 names
                     .filter { it.endsWith(".class") }
                     .filter {
-                        "java/util/logging/Logger" in
-                            String(zip.getInputStream(zip.getEntry(it)).use { s -> s.readBytes() }, Charsets.ISO_8859_1)
+                        val text = String(zip.getInputStream(zip.getEntry(it)).use { s -> s.readBytes() }, Charsets.ISO_8859_1)
+                        types.any { type -> type in text }
                     }
+            val usingUnsafe = classesNaming("sun/misc/Unsafe", "sun.misc.Unsafe")
+            check(usingUnsafe.isEmpty()) {
+                "agent classes must not name sun.misc.Unsafe, whose use makes JDK 24 and later print a warning: ${usingUnsafe.take(10)}"
+            }
+            val naming = classesNaming("java/util/logging/Logger")
             check(naming.isEmpty()) {
                 "agent classes must not name java.util.logging.Logger, whose first use creates the application's LogManager: ${naming.take(
                     10,
@@ -494,6 +499,11 @@ tasks.shadowJar {
     finalizedBy(verifyAgentJar)
 }
 
+val java25Home =
+    javaToolchains
+        .launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }
+        .map { it.metadata.installationPath.asFile.absolutePath }
+
 // No fixture project goes on the test classpath, since JUnit discovery would load its classes
 // before install() wires up instrumentation.
 val scala3FixtureClassesDir = project(":fixtures-scala3").layout.buildDirectory.dir("classes/scala/main")
@@ -621,6 +631,7 @@ tasks.test {
     doFirst {
         systemProperty("otherlode.agent.shadedJar", shadedAgentJar.get().asFile.absolutePath)
         systemProperty("otherlode.agent.version", project.version.toString())
+        systemProperty("otherlode.test.jdk25.home", java25Home.get())
         systemProperty("otherlode.test.log4jJars", loggerBridgeTestJars.files.joinToString(File.pathSeparator) { it.absolutePath })
         systemProperty("otherlode.jacoco.agentJar", coverageAgentOrderJacoco.singleFile.absolutePath)
         systemProperty("otherlode.fixtures.scala3.dir", scala3FixtureClassesDir.get().asFile.absolutePath)
@@ -849,6 +860,10 @@ tasks.shadowJar {
     // protobuf-java asks for a java.util.logging.Logger in static initialisers, which creates the
     // LogManager before the application can choose its own.
     relocate("java.util.logging.Logger", "dev.otherlode.shaded.jul.Logger")
+
+    // JDK 24 and later print a warning that names the agent when Byte Buddy or protobuf-java calls
+    // sun.misc.Unsafe. No class has the new name, and each library works without the class.
+    relocate("sun.misc.Unsafe", "dev.otherlode.shaded.absent.Unsafe")
 
     // A test classpath that carries the testkit carries the wire module too, possibly at another
     // version. Unrelocated, the agent would link against that copy instead of its own.
