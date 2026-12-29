@@ -250,7 +250,7 @@ A zero only means something once the counts have arrived. Delta batches and mani
 
 A zero is not evidence that code is unused while the run's latest payload has `starting` true or a `counts_pending_since` other than 0, or before the run's first delta batch arrives. This still holds after the run has ended. A process that exits while it is still loading classes can stay `starting` for good, and so can a test JVM that ends within its first interval.
 
-One gap remains. If the receiver starts refusing payloads in the middle of a flush and the process then dies without another send getting through, up to one interval of hits is missing, and the run's latest payload doesn't show it.
+One gap remains. If the receiver goes down or starts refusing payloads, and the process then ends before another send gets through, the last payload that Otherlode holds doesn't say that anything is missing. The hits since the last flush that got through are lost, which can be the whole outage. A deploy during an outage does this to every instance it replaces. Code or an endpoint that ran only in that time can then read as never hit or never called.
 
 ### Chunk caps
 
