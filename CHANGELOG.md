@@ -9,6 +9,8 @@ the section that the release tooling reads.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-29
+
 ### Added
 
 - **A warning when `includePackages` matches nothing.** The agent logged a healthy start and counted no method or branch. A minute or two after the start, or when the application ends, it now says that no loaded class matches, and suggests the package of your main class.
@@ -79,7 +81,8 @@ The first release of the Otherlode agent and its testkit. The agent counts which
 - **Native heap trim.** On Linux with glibc, the agent asks the JVM once an hour to return the native memory it has freed. `trimNativeHeapIntervalMinutes` sets the interval, and `0` turns it off.
 - **Beside other agents.** A class it can't weave safely runs unwoven, and the agent reports it. It works alongside JaCoCo, OpenTelemetry's agent and APM agents that retransform classes.
 
-[Unreleased]: https://github.com/otherlodehq/otherlode-agent/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/otherlodehq/otherlode-agent/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/otherlodehq/otherlode-agent/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/otherlodehq/otherlode-agent/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/otherlodehq/otherlode-agent/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/otherlodehq/otherlode-agent/releases/tag/v0.1.0
