@@ -244,6 +244,18 @@ otherlode: delta export failed, will retry next flush
 
 A cause such as `unexpected status 401 from https://ingest.otherlode.dev/v1/otherlode/deltas: unauthorized` means that the ingest key or the collector's token is missing or wrong. [Troubleshooting](troubleshooting#nothing-reaches-otherlode-or-the-collector) goes through the other causes.
 
+## Upgrade the agent
+
+A JVM keeps the agent it started with, so an upgrade needs a restart. Your service keeps its name and its history in Otherlode.
+
+1. Read what changed in [the changelog](https://github.com/otherlodehq/otherlode-agent/blob/master/CHANGELOG.md).
+2. If you run a collector, [upgrade it first](/docs/collector/deploy#upgrade-the-collector). One that is older than the agent can drop fields, and Otherlode then makes no claim from that agent's run.
+3. [Download the new jar](#get-the-agent-jar), put it beside the old one, and point your `-javaagent` flag at it. Don't overwrite a jar that a running JVM is using, since that can crash it.
+4. If you use the [testkit](testkit), give it the same version.
+5. Restart the service, then [confirm the agent is running](#confirm-the-agent-is-running).
+
+To go back to the old release, point the flag at its jar and restart.
+
 ## Turn the agent off
 
 To switch off an agent that an image or a script already attaches, set `OTHERLODE_ENABLED` to `false` and restart:
